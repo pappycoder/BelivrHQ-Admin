@@ -5,7 +5,7 @@ import { loadConfig } from "../src/server/config";
 import { ControlStore } from "../src/server/store";
 async function main() {
   const config = loadConfig();
-  if (config.cloud || config.storeURL)
+  if (config.cloud)
     throw Error("Bootstrap renewal requires the original local setup.");
   const tokenFile = path.join(config.stateDir, "bootstrap-token");
   if (fs.existsSync(tokenFile)) {

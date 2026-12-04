@@ -1,6 +1,8 @@
 import fs from "node:fs";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import {
+  APPLICATION_ORIGINS,
   databaseIdentity,
   PROJECTS,
   type AdminConfig,
@@ -88,10 +90,12 @@ export function approvalMailer(
 // This local adapter is intentionally unavailable on Vercel until that backend is packaged/reviewed there.
 export function applicationProvisioner(
   config: AdminConfig,
+  transport: typeof fetch = fetch,
 ): ApplicationProvisioner {
   return async (registration: ApplicationRegistration, target: Environment) => {
     let authAttempted = false;
     let authRefused = false;
+    let newUserId = "";
     let db: { $disconnect: () => Promise<void> } | undefined;
     try {
       ensure(
@@ -111,7 +115,7 @@ export function applicationProvisioner(
           db: unknown,
           auth: unknown,
           input: unknown,
-        ) => Promise<ProvisionedApplicationUser>;
+        ) => Promise<Omit<ProvisionedApplicationUser, "invitationSent">>;
       };
       const { PrismaClient } = requireBackend("@prisma/client") as {
         PrismaClient: new (options: unknown) => {
@@ -171,6 +175,9 @@ export function applicationProvisioner(
               response.error.status || 0,
             ) &&
             !response.data?.user;
+          const created = (response.data?.user as { id?: string } | undefined)
+            ?.id;
+          if (!response.error && created) newUserId = created;
           return response;
         },
         deleteUser: (id: string) =>
@@ -179,14 +186,57 @@ export function applicationProvisioner(
             id,
           ),
       };
-      return await engine.provisionAdmin(db, auth, {
+      const result = await engine.provisionAdmin(db, auth, {
         ...registration,
+        password: randomBytes(48).toString("base64url") + "Aa1!",
         role: "super_admin",
         authMode: "new",
         authId: "",
         churchId: registration.churchId || "",
         churchName: registration.churchName || "",
       });
+      // The applicant receives a standard one-use Supabase recovery capability.
+      // The initial random credential is never exposed, stored here or emailed.
+      let invitationSent = false;
+      try {
+        ensure(newUserId, "New Auth identity could not be confirmed.");
+        const generated = await (
+          original.generateLink as (input: unknown) => Promise<{
+            error?: unknown;
+            data?: {
+              user?: { id?: string; email?: string };
+              properties?: { hashed_token?: string };
+            };
+          }>
+        ).call(original, {
+          type: "recovery",
+          email: registration.email,
+          options: {
+            redirectTo: new URL("/reset-password", APPLICATION_ORIGINS[target])
+              .href,
+          },
+        });
+        const hash = generated.data?.properties?.hashed_token;
+        ensure(
+          !generated.error &&
+            generated.data?.user?.id === newUserId &&
+            generated.data?.user?.email?.toLowerCase() === registration.email &&
+            typeof hash === "string" &&
+            /^[A-Za-z0-9_-]{32,256}$/.test(hash),
+          "The setup capability did not match the newly created account.",
+        );
+        await sendSetupInvitation(config, transport, {
+          target,
+          email: registration.email,
+          firstName: registration.firstName,
+          userId: newUserId,
+          tokenHash: hash,
+        });
+        invitationSent = true;
+      } catch {
+        /* Account creation is verified; never blindly repeat it after a mail failure. */
+      }
+      return { ...result, invitationSent };
     } catch (error) {
       const compensated =
         error instanceof Error &&
@@ -203,4 +253,50 @@ export function applicationProvisioner(
       await db?.$disconnect().catch(() => {});
     }
   };
+}
+
+export async function sendSetupInvitation(
+  config: AdminConfig,
+  transport: typeof fetch,
+  input: {
+    target: Environment;
+    email: string;
+    firstName: string;
+    userId: string;
+    tokenHash: string;
+  },
+) {
+  const link = new URL("/reset-password", APPLICATION_ORIGINS[input.target]);
+  link.searchParams.set("setup", "invitation");
+  link.hash = new URLSearchParams({ token_hash: input.tokenHash }).toString();
+  const response = await transport("https://api.resend.com/emails", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      Authorization: `Bearer ${config.application.mailKey}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": `belivrhq-superuser-invitation/${input.userId}`,
+    },
+    body: JSON.stringify({
+      from: config.application.mailFrom,
+      to: [input.email],
+      subject: `Your BelivrHQ ${input.target.toUpperCase()} superadmin invitation`,
+      text: [
+        `Hello ${input.firstName},`,
+        "Your application superadmin invitation has been approved.",
+        `Environment: ${input.target.toUpperCase()}`,
+        "Choose your own password using this expiring, single-use link:",
+        link.href,
+        "The administrator does not know your password. The link follows this project's configured Supabase recovery expiry. Open it only on a trusted device, then sign in and configure authenticator security.",
+        "If the link expires or email delivery was delayed, use Forgot password on the same application's login page. Do not share this invitation.",
+      ].join("\n"),
+    }),
+  });
+  let accepted = false;
+  try {
+    const data = await response.json();
+    accepted = response.ok && typeof data.id === "string";
+  } catch {}
+  ensure(accepted, "Invitation delivery was not confirmed.", 503);
 }

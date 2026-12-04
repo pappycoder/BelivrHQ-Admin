@@ -265,7 +265,7 @@ async function main() {
     } catch {
       console.error("Local worker state unavailable; no new transfer started.");
     }
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await new Promise((resolve) => setTimeout(resolve, 15000));
   }
   await store.close();
 }

@@ -19,3 +19,9 @@ Future deployment-specific readiness, Vercel project/organization configuration,
 ## Application superusers and GitHub setup
 
 The follow-up registration/GitHub work passes 43 security/unit tests, 7 disposable PostgreSQL tests, 68 release/environment/adapter policy tests and all 10 browser scenarios (the existing eight plus the two new registration scenarios). TypeScript, ESLint and production build pass. New tests cover code expiry, attempt limits, one-use approvals, applicant privacy, owner/MFA/confirmation gates, environment binding, live unlock, email-provider failure, uncertain-outcome recovery blocking and strict local adapter TLS. Email/provisioning tests use synthetic transports and dependencies; no approval email was sent to the real mailbox and no hosted user was created. GitHub CI is also required before manual main promotion.
+
+## Invitation setup and account continuity
+
+The invitation follow-up removes applicant password input, generates a private high-entropy initial credential and emails an identity-checked, expiring one-use provider recovery link after central approval. The Web companion accepts fragment tokens and keeps previous reset links compatible. Local checks cover invitation delivery, secret non-disclosure, failure without duplicate provisioning and durable handoff with a simulated post-commit configuration failure.
+
+The approved handoff was applied to the existing staging private control schema: one account/one owner, 2,657 encrypted bytes, identical account credentials and MFA verified. Live/staging application data is preserved. The local dashboard now reports durableState=postgres and is left running. No new project, paid service, actual applicant invitation or actual application account was created by this follow-up.

@@ -45,7 +45,7 @@ Provider-managed schemas expose metrics only. Security, private notes, audit, in
 
 Row totals are planner estimates; PostgreSQL counters have a reset window. Historical charts begin when this dashboard observes a database. Optional minute refresh runs while the overview is open. CPU/RAM, billing dashboards, distributed traces and external email/SMS alerts are not configured. Database triggers and outbound integrations can still have effects: review them before changing application records or refreshing staging.
 
-No hosted schema, production record or staged record was changed during implementation. No real transfer or real administrator enrollment was performed. The user-provided GitHub repository is connected; no Vercel project or paid service was created.
+Application data in live/staging is preserved. The approved account handoff uses a separate private encrypted control schema in existing staging. No real transfer or real administrator enrollment was performed. The user-provided GitHub repository is connected; no Vercel project or paid service was created.
 
 ## Operations and deployment
 
@@ -54,6 +54,7 @@ No hosted schema, production record or staged record was changed during implemen
 - [Security model and limits](docs/SECURITY.md)
 - [Environment files and future deployment](docs/DEPLOYMENT.md)
 - [GitHub configuration](docs/GITHUB-SETUP.md)
+- [Local-to-production account continuity](docs/ACCOUNT-CONTINUITY.md)
 - [Implementation scope](docs/IMPLEMENTATION-PLAN.md)
 
 Local validation:

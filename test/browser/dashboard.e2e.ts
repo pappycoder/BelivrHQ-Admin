@@ -450,12 +450,9 @@ test("application superuser registration waits for the administrator email code 
   await page
     .getByLabel("Application login email", { exact: true })
     .fill("applicant@example.test");
-  await page
-    .getByLabel("Application password", { exact: true })
-    .fill("Unique fixture password 2026!");
-  await page
-    .getByLabel("Repeat application password", { exact: true })
-    .fill("Unique fixture password 2026!");
+  await expect(
+    page.getByLabel("Application password", { exact: true }),
+  ).toHaveCount(0);
   await page
     .getByLabel("Church assignment", { exact: true })
     .selectOption("new");

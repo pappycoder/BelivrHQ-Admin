@@ -4,7 +4,9 @@
 
 In My account, choose **Encrypted control backup**, complete fresh MFA if prompted, and type the displayed phrase. Save the `.enc` file privately. Store the matching `ADMIN_STATE_KEY` separately. Neither is sufficient alone. The backup includes accounts, sessions, audit and jobs; it is not an application database backup. For state exceeding the API response limit, stop the app/worker and copy `.ops/admin-state.enc` privately instead.
 
-To restore local dashboard state, stop the app and worker, preserve the current `.ops` directory, place the chosen encrypted snapshot at `.ops/admin-state.enc` with mode 0600, and use its matching key. Start the app and verify integrity/sign-in. Restoring an old snapshot can resurrect sessions, invitations and old job state: revoke other sessions/invitations immediately, and never replay old queued/running transfer jobs. Recovery requires private state inspection before restarting the worker when such jobs exist.
+Before durable handoff only: to restore local dashboard state, stop the app and worker, preserve the current `.ops` directory, place the chosen encrypted snapshot at `.ops/admin-state.enc` with mode 0600, and use its matching key. Start the app and verify integrity/sign-in. Restoring an old snapshot can resurrect sessions, invitations and old job state: revoke other sessions/invitations immediately, and never replay old queued/running transfer jobs. Recovery requires private state inspection before restarting the worker when such jobs exist.
+
+After durable handoff, accounts live in the private staging control row. Restoring the old local file will not change them; the durable fence deliberately blocks local fallback. Stop all writers and use a reviewed private parameterized restore of the encrypted control row with its matching key. Preserve the current row first, review old sessions/jobs and keep the fence. See ACCOUNT-CONTINUITY.md.
 
 A crash can leave `.ops/admin-state.lock`. Stop all app/worker processes and preserve state before removing that empty lock directory. Never remove it while a writer is active. State integrity or unknown job outcomes are not bypassed automatically.
 
