@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyRound, ShieldCheck, Mail, CheckCheck } from "lucide-react";
 import type { Action } from "../server/actions";
 import type { ApplicationRegistration } from "../server/application-superusers";
@@ -47,7 +47,16 @@ export default function ApplicationSuperuser({
     ),
     [code, setCode] = useState(""),
     [result, setResult] = useState<Result | null>(null);
-  const expired = !!approval && approval.expiresAt <= Date.now();
+  const [expiredApprovalId, setExpiredApprovalId] = useState("");
+  const expired = !!approval && approval.approvalId === expiredApprovalId;
+  useEffect(() => {
+    if (!approval) return;
+    const timer = setTimeout(
+      () => setExpiredApprovalId(approval.approvalId),
+      Math.max(0, approval.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [approval]);
   function restart() {
     setApproval(null);
     setRegistration(null);

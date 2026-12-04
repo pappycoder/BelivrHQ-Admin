@@ -2,6 +2,13 @@
 
 Local-first dashboard for the platform owner and invited dashboard administrators. Uses the existing web project's BelivrHQ logo, wordmark and favicon. Church-user accounts and dashboard administrator accounts remain separate.
 
+## Hosted dashboard
+
+- Production: https://admin.belivrhq.com
+- Staging: https://staging-admin.belivrhq.com
+
+Use the existing dashboard account and MFA. Both deployments share the same encrypted owner account store; staging exposes staging only, while production permits staging/live according to administrator grants. Database transfers still require the private local worker to be running. Hosting uses the existing Vercel Hobby team and existing Supabase projects.
+
 ## Start on this computer
 
 Use Node 22. From this directory:
@@ -45,7 +52,7 @@ Provider-managed schemas expose metrics only. Security, private notes, audit, in
 
 Row totals are planner estimates; PostgreSQL counters have a reset window. Historical charts begin when this dashboard observes a database. Optional minute refresh runs while the overview is open. CPU/RAM, billing dashboards, distributed traces and external email/SMS alerts are not configured. Database triggers and outbound integrations can still have effects: review them before changing application records or refreshing staging.
 
-Application data in live/staging is preserved. The approved account handoff uses a separate private encrypted control schema in existing staging. No real transfer or real administrator enrollment was performed. The user-provided GitHub repository is configured. A separate Admin Vercel project is being configured on the existing Hobby team; no paid service was added.
+Application data in live/staging is preserved. The approved account handoff uses a separate private encrypted control schema in existing staging. Deployment checks did not create test application users, send real invitations or refresh application data. The separate Admin Vercel project is linked to this repository on the existing Hobby team; no paid service was added.
 
 ## Operations and deployment
 
