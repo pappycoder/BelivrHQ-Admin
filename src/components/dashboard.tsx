@@ -215,7 +215,7 @@ export default function Dashboard() {
     [backupAcknowledged, setBackup] = useState(false),
     [freePlans, setFreePlans] = useState(false),
     [monitor, setMonitor] = useState(false),
-    [now, setNow] = useState(Date.now());
+    [now, setNow] = useState(() => Date.now());
   const environment = session?.environment,
     environmentRef = useRef(environment);
   environmentRef.current = environment;
@@ -282,16 +282,17 @@ export default function Dashboard() {
     const params = new URLSearchParams(window.location.hash.slice(1)),
       invite = params.get("invite");
     if (invite) {
-      setInvitation(invite);
       window.history.replaceState(null, "", window.location.pathname);
     }
     request<{ setupRequired: boolean }>("status")
       .then((s) => {
+        if (invite) setInvitation(invite);
         setSetup(s.setupRequired);
         if (s.setupRequired) setLoading(false);
         else void loadSession();
       })
       .catch((e) => {
+        if (invite) setInvitation(invite);
         setFatal(message(e));
         setLoading(false);
       });
@@ -301,12 +302,24 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (session && session.expiresAt <= now) {
-      applySession(null);
-      setRecords(null);
-      notify("Your session expired. Sign in again.", true);
-    }
-  }, [now, session, notify, applySession]);
+    if (!session) return;
+    const timer = setTimeout(
+      () => {
+        applySession(null);
+        setRecords(null);
+        notify("Your session expired. Sign in again.", true);
+      },
+      Math.max(0, session.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [session, notify, applySession]);
+  const navigateView = useCallback((next: View) => {
+    setView(next);
+    setRecords(null);
+    setSelection(new Set());
+    setQuery(initialQuery);
+    setAnalytics(null);
+  }, []);
   const reload = useCallback(async () => {
     if (!environment) return;
     const selected = environment,
@@ -355,11 +368,14 @@ export default function Dashboard() {
   }, [environment, view, fail]);
   useEffect(() => {
     if (!session) return;
-    setRecords(null);
-    setSelection(new Set());
-    setQuery(initialQuery);
-    setAnalytics(null);
-    void reload();
+    // Skip superseded views before starting their asynchronous remote refresh.
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void reload();
+    });
+    return () => {
+      active = false;
+    };
   }, [session?.environment, view, reload, session?.account.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (view !== "analytics" || !tableId || !environment) return;
@@ -578,7 +594,7 @@ export default function Dashboard() {
               <button
                 key={v.id}
                 onClick={() => {
-                  setView(v.id);
+                  navigateView(v.id);
                   setNotice(null);
                 }}
                 className={view === v.id ? "active" : ""}
@@ -600,7 +616,10 @@ export default function Dashboard() {
               <small>Explicit confirmation. Signed audit history.</small>
             </div>
           </div>
-          <button className="profile-pill" onClick={() => setView("profile")}>
+          <button
+            className="profile-pill"
+            onClick={() => navigateView("profile")}
+          >
             <span className="avatar">
               {session.account.name
                 .split(" ")
@@ -917,7 +936,7 @@ export default function Dashboard() {
                   </p>
                   <button
                     className="text-button"
-                    onClick={() => setView("analytics")}
+                    onClick={() => navigateView("analytics")}
                   >
                     Explore analytics <ArrowRight size={15} />
                   </button>
@@ -934,7 +953,7 @@ export default function Dashboard() {
                   </div>
                   <button
                     className="text-button"
-                    onClick={() => setView("tables")}
+                    onClick={() => navigateView("tables")}
                   >
                     Open explorer <ArrowRight size={15} />
                   </button>
@@ -1788,7 +1807,7 @@ export default function Dashboard() {
               onSwitch={(next) => {
                 void confirm("switch", { environment: next }, async () => {
                   await loadSession();
-                  setView("superusers");
+                  navigateView("superusers");
                 });
               }}
               onConfirm={confirm}

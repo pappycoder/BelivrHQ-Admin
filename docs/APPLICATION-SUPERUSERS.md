@@ -29,7 +29,7 @@ On this workstation, existing backend credentials were copied privately into Adm
 
 Existing Admin pinned database URLs/CA certificates and trusted `BACKEND_COPY_ROOT` are also required. Credentials remain server-side and ignored by Git. No new email account, provider plan or paid service is created. The bounded sends use the existing provider's quota. Local synthetic tests never contact Resend or Supabase.
 
-The adapter reuses `scripts/ops/backend.cjs` from the local backend checkout, with a strictly pinned TLS Prisma connection and matching Supabase Auth origin. It deliberately refuses hosted provisioning until that backend dependency has a separately reviewed packaging/deployment arrangement. The rest of the dashboard's future deployment configuration remains available.
+The adapter uses the reviewed backend provisioning routine bundled in `vendor/application-provisioning.cjs`, with a strictly pinned TLS Prisma connection and matching Supabase Auth origin. The generated client, backend-owned schema and SDK ship with Admin for local/hosted parity; provenance is recorded in `config/provisioning-source.json`. Admin does not run application migrations. The separate database-transfer worker still uses the local backend checkout.
 
 ## Recovery
 

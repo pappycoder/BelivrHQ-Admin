@@ -64,11 +64,10 @@
     "vitest": "^5.1.2",
     "ts-node": "^10.9.2",
     "eslint": "^9",
-    "eslint-config-next": "^15.5.29",
+    "eslint-config-next": "16.4.6",
     "js-yaml": "^4.3.2",
     "@types/pg": "^8.23.1",
     "prettier": "^3.10.1",
-    "@eslint/eslintrc": "^3.3.7",
     "prisma": "7.10.1"
   },
   "overrides": {

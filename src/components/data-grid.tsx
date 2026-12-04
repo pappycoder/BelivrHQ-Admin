@@ -12,8 +12,8 @@ export function display(value: unknown) {
 export default function DataGrid({
   rows,
   columns,
-  selected,
-  onSelect,
+  selected: selectedProp,
+  onSelect: onSelectProp,
   rowKey,
   onSort,
   sort,
@@ -35,8 +35,8 @@ export default function DataGrid({
   selectable?: boolean;
 }) {
   const [internalSelection, setInternalSelection] = useState(new Set<string>());
-  selected = selected || internalSelection;
-  onSelect = onSelect || setInternalSelection;
+  const selected = selectedProp ?? internalSelection;
+  const onSelect = onSelectProp ?? setInternalSelection;
   const [filters, setFilters] = useState<Record<string, string>>({}),
     [localSort, setSort] = useState(""),
     [localDirection, setDirection] = useState(1);

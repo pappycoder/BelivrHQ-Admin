@@ -520,3 +520,42 @@ test("application superuser form explicitly switches databases and discards old 
     page.getByLabel("Application login email", { exact: true }),
   ).toHaveValue("");
 });
+
+test("application approval expires automatically without further form edits", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await login(page);
+  await page
+    .getByRole("button", { name: "Application superusers", exact: true })
+    .click();
+  for (const [label, value] of [
+    ["First name", "ExpiryApplicant"],
+    ["Last name", "Fixture"],
+    ["Application login email", "expiry@example.test"],
+  ])
+    await page.getByLabel(label, { exact: true }).fill(value);
+  await page
+    .getByLabel("Church assignment", { exact: true })
+    .selectOption("new");
+  await page
+    .getByLabel("New church name", { exact: true })
+    .fill("Expiry fixture church");
+  await page
+    .getByRole("button", { name: "Review and send approval code", exact: true })
+    .click();
+  await approve(page);
+  await page
+    .getByLabel("Administrator approval code", { exact: true })
+    .fill("0123456789");
+  const complete = page.getByRole("button", {
+    name: "Review and complete registration",
+    exact: true,
+  });
+  await expect(complete).toBeEnabled();
+  await page.clock.fastForward(600001);
+  await expect(
+    page.getByRole("alert").filter({ hasText: "This code has expired" }),
+  ).toBeVisible();
+  await expect(complete).toBeDisabled();
+});
