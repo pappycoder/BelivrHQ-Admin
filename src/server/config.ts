@@ -79,6 +79,14 @@ export function loadConfig(
       path.resolve(root, "../BelivrHQ-Backend"),
     ),
     pgBin: value("POSTGRES_BIN"),
+    application: {
+      mailKey: value("RESEND_API_KEY"),
+      mailFrom: value("RESEND_FROM"),
+      serviceKeys: {
+        live: value("LIVE_SUPABASE_SERVICE_ROLE_KEY"),
+        staging: value("STAGING_SUPABASE_SERVICE_ROLE_KEY"),
+      },
+    },
     databases: Object.fromEntries(
       (Object.keys(PROJECTS) as Environment[]).map((target) => [
         target,

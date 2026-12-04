@@ -26,6 +26,11 @@ export function fixture(bootstrap = false) {
     storeCA: "",
     backendRoot: "/nonexistent-backend",
     pgBin: "",
+    application: {
+      mailKey: "",
+      mailFrom: "",
+      serviceKeys: { live: "", staging: "" },
+    },
     allowedTargets: ["staging", "live"],
     databases: {
       staging: {

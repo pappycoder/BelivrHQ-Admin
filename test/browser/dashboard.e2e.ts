@@ -137,7 +137,51 @@ async function fixtures(page: Page) {
   );
   await page.route("**/api/admin/actions", async (route) => {
     const input = route.request().postDataJSON();
-    if (input.action === "export") {
+    if (input.action === "application-superuser-request") {
+      await route.fulfill({
+        json: {
+          success: true,
+          data: {
+            environment: "staging",
+            result: {
+              approvalId: "a2222222-2222-4222-8222-222222222222",
+              expiresAt: Date.now() + 600000,
+              approvalEmail: "belivrhq@gmail.com",
+              message:
+                "A registration approval code has been sent to the administrator email (belivrhq@gmail.com). Contact the administrator for the code to complete registration. No application account has been created yet.",
+            },
+          },
+        },
+      });
+    } else if (input.action === "application-superuser-complete") {
+      await route.fulfill(
+        input.payload.code !== "0123456789"
+          ? {
+              status: 400,
+              json: {
+                success: false,
+                error: { message: "The approval code is incorrect." },
+              },
+            }
+          : {
+              json: {
+                success: true,
+                data: {
+                  environment: "staging",
+                  result: {
+                    profileId: "a3333333-3333-4333-8333-333333333333",
+                    churchId: "a4444444-4444-4444-8444-444444444444",
+                    branchId: "a5555555-5555-4555-8555-555555555555",
+                    role: "super_admin",
+                    environment: "staging",
+                    message:
+                      "Sign in to BelivrHQ and configure authenticator security.",
+                  },
+                },
+              },
+            },
+      );
+    } else if (input.action === "export") {
       await route.fulfill({
         json: {
           success: true,
@@ -390,4 +434,92 @@ test("confirmed XLSX and PDF downloads include the existing brand", async ({
       expect(book.getWorksheet("Export metadata")!.getImages().length).toBe(1);
     }
   }
+});
+
+test("application superuser registration waits for the administrator email code before completion", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "Application superusers", exact: true })
+    .click();
+  await page
+    .getByLabel("First name", { exact: true })
+    .fill("ApprovalApplicant");
+  await page.getByLabel("Last name", { exact: true }).fill("Fixture");
+  await page
+    .getByLabel("Application login email", { exact: true })
+    .fill("applicant@example.test");
+  await page
+    .getByLabel("Application password", { exact: true })
+    .fill("Unique fixture password 2026!");
+  await page
+    .getByLabel("Repeat application password", { exact: true })
+    .fill("Unique fixture password 2026!");
+  await page
+    .getByLabel("Church assignment", { exact: true })
+    .selectOption("new");
+  await page
+    .getByLabel("New church name", { exact: true })
+    .fill("Fixture church");
+  await page
+    .getByRole("button", { name: "Review and send approval code", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).not.toContainText(
+    "Unique fixture password",
+  );
+  await approve(page);
+  await expect(
+    page.getByText("Contact the administrator for your code.", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Administrator approval code", { exact: true })
+    .fill("1111111111");
+  await page
+    .getByRole("button", {
+      name: "Review and complete registration",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole("dialog")).not.toContainText("1111111111");
+  await approve(page);
+  await expect(
+    page.getByRole("alert").filter({ hasText: "The approval code is" }),
+  ).toContainText("incorrect");
+  await page
+    .getByLabel("Administrator approval code", { exact: true })
+    .fill("0123456789");
+  await page
+    .getByRole("button", {
+      name: "Review and complete registration",
+      exact: true,
+    })
+    .click();
+  await approve(page);
+  await expect(
+    page.getByText("Application superuser created in staging.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+test("application superuser form explicitly switches databases and discards old registration details", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "Application superusers", exact: true })
+    .click();
+  await page
+    .getByLabel("Application login email", { exact: true })
+    .fill("discard@example.test");
+  await page
+    .getByLabel("Registration database", { exact: true })
+    .selectOption("live");
+  await approve(page);
+  await expect(
+    page.getByLabel("Registration database", { exact: true }),
+  ).toHaveValue("live");
+  await expect(
+    page.getByLabel("Application login email", { exact: true }),
+  ).toHaveValue("");
 });

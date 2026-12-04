@@ -32,7 +32,8 @@
     "security:test": "node --test test/ops/audit-policy.test.cjs",
     "env:test": "node --test test/env/*.test.cjs",
     "admin:bootstrap:renew": "ts-node --transpile-only --project tsconfig.scripts.json scripts/renew-bootstrap.ts",
-    "admin:check:databases": "ts-node --transpile-only --project tsconfig.scripts.json scripts/check-databases.ts"
+    "admin:check:databases": "ts-node --transpile-only --project tsconfig.scripts.json scripts/check-databases.ts",
+    "admin:sync:provisioning": "node scripts/sync-provisioning-env.cjs"
   },
   "dependencies": {
     "next": "^15.5.29",

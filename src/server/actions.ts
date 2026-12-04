@@ -1,8 +1,19 @@
+import {
+  ApplicationSuperusers,
+  applicationRegistration,
+  completeRegistration,
+  applicationWriteBlocked,
+} from "./application-superusers";
+import {
+  approvalMailer,
+  applicationProvisioner,
+} from "./application-provisioner";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ensure, AdminError } from "./errors";
 import {
   canonical,
+  mac,
   encrypt,
   hash,
   passwordHash,
@@ -30,6 +41,8 @@ export const actionSchema = z.enum([
   "invite-revoke",
   "sessions-revoke",
   "control-backup",
+  "application-superuser-request",
+  "application-superuser-complete",
 ]);
 export type Action = z.infer<typeof actionSchema>;
 const row = z
@@ -74,6 +87,10 @@ const transfer = z
   })
   .strict();
 export function normalizeAction(action: Action, payload: unknown): unknown {
+  if (action === "application-superuser-request")
+    return applicationRegistration.parse(payload);
+  if (action === "application-superuser-complete")
+    return completeRegistration.parse(payload);
   if (action === "read") return readSchema.parse(payload);
   if (["create", "update", "delete"].includes(action))
     return mutations.parse(payload);
@@ -162,6 +179,11 @@ export class ActionService {
     readonly store: ControlStore,
     readonly auth: AuthService,
     readonly db: DatabaseService,
+    readonly applicationUsers = new ApplicationSuperusers(
+      store,
+      approvalMailer(store.config),
+      applicationProvisioner(store.config),
+    ),
   ) {}
   private policy(actor: Actor, action: Action) {
     if (
@@ -187,12 +209,16 @@ export class ActionService {
         "job-cancel",
         "invite-revoke",
         "control-backup",
+        "application-superuser-request",
+        "application-superuser-complete",
       ].includes(action)
     )
       this.auth.owner(actor);
     if (!["read", "export", "switch"].includes(action)) this.auth.fresh(actor);
     if (
-      ["create", "update", "delete"].includes(action) &&
+      ["create", "update", "delete", "application-superuser-complete"].includes(
+        action,
+      ) &&
       actor.session.environment === "live"
     )
       ensure(
@@ -234,7 +260,10 @@ export class ActionService {
             ? "control"
             : actor.session.environment;
     const resource = String(
-      payload.table ||
+      (action.startsWith("application-superuser-")
+        ? "application-superuser"
+        : "") ||
+        payload.table ||
         (payload.query as Record<string, unknown> | undefined)?.table ||
         payload.id ||
         payload.email ||
@@ -268,7 +297,9 @@ export class ActionService {
         environment: actor.session.environment,
         action,
         resource,
-        digest: hash(canonical(payload)),
+        digest: action.startsWith("application-superuser-")
+          ? mac(this.store.config.key, canonical(payload))
+          : hash(canonical(payload)),
         auditEnvironment: displayEnvironment,
         phrase,
         expiresAt,
@@ -318,16 +349,30 @@ export class ActionService {
           c.sessionId === current.session.id &&
           c.environment === current.session.environment &&
           c.action === dto.action &&
-          same(c.digest, hash(canonical(payload))) &&
+          same(
+            c.digest,
+            dto.action.startsWith("application-superuser-")
+              ? mac(this.store.config.key, canonical(payload))
+              : hash(canonical(payload)),
+          ) &&
           same(c.phrase, dto.phrase),
         "Confirmation is expired, already used or does not match this action. Review a new confirmation.",
         409,
       );
-      if (["create", "update", "delete", "transfer"].includes(dto.action))
+      if (
+        [
+          "create",
+          "update",
+          "delete",
+          "transfer",
+          "application-superuser-complete",
+        ].includes(dto.action)
+      )
         ensure(
-          !state.jobs.some((j) =>
-            ["queued", "running", "review"].includes(j.status),
-          ),
+          !applicationWriteBlocked(state) &&
+            !state.jobs.some((j) =>
+              ["queued", "running", "review"].includes(j.status),
+            ),
           "A transfer is active or needs recovery review. Resolve it before database writes.",
           409,
         );
@@ -365,9 +410,12 @@ export class ActionService {
             environment: challenge.auditEnvironment || challenge.environment,
             action: dto.action,
             resource: challenge.resource,
-            outcome: ["create", "update", "delete"].includes(dto.action)
-              ? "review"
-              : "failed",
+            outcome:
+              (error instanceof AdminError &&
+                error.code === "OUTCOME_REVIEW") ||
+              ["create", "update", "delete"].includes(dto.action)
+                ? "review"
+                : "failed",
             detail: "No automatic retry; confirmation=" + challenge.id,
           }),
         )
@@ -387,6 +435,10 @@ export class ActionService {
     payload: Record<string, unknown>,
   ): Promise<unknown> {
     const target = actor.session.environment;
+    if (action === "application-superuser-request")
+      return this.applicationUsers.request(actor, payload);
+    if (action === "application-superuser-complete")
+      return this.applicationUsers.complete(actor, payload);
     if (action === "read") return this.db.records(target, payload);
     if (["create", "update", "delete"].includes(action))
       return this.db.mutate(target, {

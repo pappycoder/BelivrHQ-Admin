@@ -15,3 +15,7 @@ Read-only trusted-TLS probes succeeded for both pinned live and staging database
 Brand assets match the original web project's SHA-256 values in `config/brand.json`. Browser screenshots are synthetic and retained privately under `.ops/ui-preview`.
 
 Future deployment-specific readiness, Vercel project/organization configuration, durable hosted control state and a real authorized refresh still require separate setup/acceptance. Local tests cannot prove provider billing quotas or external outbound-integration shutdown.
+
+## Application superusers and GitHub setup
+
+The follow-up registration/GitHub work passes 43 security/unit tests, 7 disposable PostgreSQL tests, 68 release/environment/adapter policy tests and all 10 browser scenarios (the existing eight plus the two new registration scenarios). TypeScript, ESLint and production build pass. New tests cover code expiry, attempt limits, one-use approvals, applicant privacy, owner/MFA/confirmation gates, environment binding, live unlock, email-provider failure, uncertain-outcome recovery blocking and strict local adapter TLS. Email/provisioning tests use synthetic transports and dependencies; no approval email was sent to the real mailbox and no hosted user was created. GitHub CI is also required before manual main promotion.

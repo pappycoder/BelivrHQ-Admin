@@ -17,6 +17,7 @@ async function ensureStagingMainPr({
   ref,
   eventName,
   api,
+  releaseEnabled = true,
 }) {
   const project = PROJECTS[repository];
   requireThat(project, "Repository is outside the reviewed release projects.");
@@ -72,13 +73,35 @@ async function ensureStagingMainPr({
       "Release job evidence exceeded the pagination limit.",
     );
   }
-  for (const name of [project.check, project.prepare, project.promote]) {
+  requireThat(
+    typeof releaseEnabled === "boolean",
+    "An explicit release mode is required.",
+  );
+  for (const name of releaseEnabled
+    ? [project.check, project.prepare, project.promote]
+    : [project.check]) {
     const matches = jobs.filter((job) => job.name === name);
     requireThat(
       matches.length === 1 &&
         matches[0].status === "completed" &&
         matches[0].conclusion === "success",
       "Required validation, candidate preparation and smoke-verified promotion must all succeed.",
+    );
+  }
+  if (!releaseEnabled) {
+    const releaseJobs = jobs.filter((job) =>
+      [
+        project.prepare,
+        project.promote,
+        project.prepare.replace(" (primary)", ""),
+        project.promote.replace(" (primary)", ""),
+      ].includes(job.name),
+    );
+    requireThat(
+      releaseJobs.every(
+        (job) => job.status === "completed" && job.conclusion === "skipped",
+      ),
+      "Local-only PR mode requires deployments to remain skipped.",
     );
   }
   const currentHead = async () => {
@@ -140,7 +163,9 @@ async function ensureStagingMainPr({
         base: "main",
         head: "staging",
         title: "Promote accepted staging to main",
-        body: `Staging validation, deployment and post-release smoke checks passed for commit \`${sha}\` in [release run ${runId}, attempt ${attempt}](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}).\n\nReview and merge manually using the existing branch protection rules. This automation does not approve or merge pull requests.`,
+        body: releaseEnabled
+          ? `Staging validation, deployment and post-release smoke checks passed for commit \`${sha}\` in [release run ${runId}, attempt ${attempt}](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}).\n\nReview and merge manually using the existing branch protection rules. This automation does not approve or merge pull requests.`
+          : `Local-first CI validation passed for commit \`${sha}\` in [run ${runId}, attempt ${attempt}](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}). Deployments are disabled, so no hosted staging acceptance is claimed.\n\nReview and merge manually. This automation does not approve or merge pull requests.`,
       },
     });
     requireThat(
@@ -205,6 +230,7 @@ function githubApi(token, transport = fetch) {
 }
 if (require.main === module) {
   ensureStagingMainPr({
+    releaseEnabled: process.env.ADMIN_RELEASE_ENABLED !== "false",
     repository: process.env.GITHUB_REPOSITORY,
     runId: process.env.GITHUB_RUN_ID,
     attempt: process.env.GITHUB_RUN_ATTEMPT,

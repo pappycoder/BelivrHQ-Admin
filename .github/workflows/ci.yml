@@ -222,8 +222,8 @@ jobs:
   staging-pr:
     name: Open staging-to-main PR
     runs-on: ubuntu-latest
-    needs: promote
-    if: vars.ADMIN_RELEASE_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    needs: [checks, promote]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/staging' && needs.checks.result == 'success' && (vars.ADMIN_RELEASE_ENABLED != 'true' || needs.promote.result == 'success')
     timeout-minutes: 5
     permissions:
       contents: read
@@ -242,5 +242,6 @@ jobs:
           node-version: "22"
       - name: Create or reuse main PR from accepted staging
         env:
+          ADMIN_RELEASE_ENABLED: ${{ vars.ADMIN_RELEASE_ENABLED || 'false' }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/staging-main-pr.cjs

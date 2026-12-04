@@ -309,10 +309,10 @@ test("workflow runs only after staging promotion and exposes no deployment crede
     fs.readFileSync(".github/workflows/ci.yml", "utf8"),
   );
   const job = workflow.jobs["staging-pr"];
-  assert.equal(job.needs, "promote");
+  assert.deepEqual(job.needs, ["checks", "promote"]);
   assert.equal(
     job.if,
-    "vars.ADMIN_RELEASE_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'",
+    "always() && github.event_name == 'push' && github.ref == 'refs/heads/staging' && needs.checks.result == 'success' && (vars.ADMIN_RELEASE_ENABLED != 'true' || needs.promote.result == 'success')",
   );
   assert.deepEqual(job.permissions, {
     contents: "read",
@@ -330,10 +330,51 @@ test("workflow runs only after staging promotion and exposes no deployment crede
   const execution = job.steps.find(
     (s) => s.run === "node scripts/staging-main-pr.cjs",
   );
-  assert.deepEqual(execution.env, { GH_TOKEN: "${{ github.token }}" });
+  assert.deepEqual(execution.env, {
+    GH_TOKEN: "${{ github.token }}",
+    ADMIN_RELEASE_ENABLED: "${{ vars.ADMIN_RELEASE_ENABLED || 'false' }}",
+  });
   assert.ok(
     job.steps.every(
       (s) => !s.run || !/npm|gh pr merge|--auto|approve/.test(s.run),
     ),
   );
+});
+
+test("local-only CI opens a manual main PR without claiming deployment acceptance", async () => {
+  const { input, state } = fixture();
+  state.jobs = state.jobs.map((job) =>
+    job.name === PROJECTS[input.repository].check
+      ? job
+      : { ...job, conclusion: "skipped" },
+  );
+  assert.equal(
+    (await ensureStagingMainPr({ ...input, releaseEnabled: false })).state,
+    "created",
+  );
+  assert.match(state.created[0].body, /Deployments are disabled/);
+  assert.doesNotMatch(
+    state.created[0].body,
+    /post-release smoke checks passed/,
+  );
+});
+test("local-only PR mode still rejects failed checks and unexpected deployment activity", async () => {
+  for (const failure of ["checks", "deployment"]) {
+    const { input, state } = fixture();
+    state.jobs = state.jobs.map((job) => ({
+      ...job,
+      conclusion:
+        job.name === PROJECTS[input.repository].check
+          ? failure === "checks"
+            ? "failure"
+            : "success"
+          : failure === "deployment"
+            ? "success"
+            : "skipped",
+    }));
+    await assert.rejects(
+      ensureStagingMainPr({ ...input, releaseEnabled: false }),
+    );
+    assert.equal(state.created.length, 0);
+  }
 });

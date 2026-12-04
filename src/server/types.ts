@@ -84,7 +84,28 @@ export interface Job {
   receipt?: string;
   heartbeat?: number;
 }
+export interface SuperuserApproval {
+  id: string;
+  actor: string;
+  sessionId: string;
+  environment: Environment;
+  digest: string;
+  codeHash: string;
+  createdAt: number;
+  expiresAt: number;
+  attempts: number;
+  status:
+    | "sending"
+    | "ready"
+    | "locked"
+    | "cancelled"
+    | "provisioning"
+    | "succeeded"
+    | "failed"
+    | "review";
+}
 export interface State {
+  superuserApprovals?: SuperuserApproval[];
   version: 1;
   bootstrapHash: string;
   bootstrapExpiresAt: number;

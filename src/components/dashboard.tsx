@@ -1,5 +1,6 @@
 "use client";
 import Brand from "./brand";
+import ApplicationSuperuser from "./application-superuser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -43,6 +44,7 @@ type View =
   | "overview"
   | "tables"
   | "analytics"
+  | "superusers"
   | "administrators"
   | "transfers"
   | "audit"
@@ -125,6 +127,14 @@ const views: {
     title: "Analytics",
     icon: BarChart3,
     description: "Understand table growth, index usage and data quality.",
+  },
+  {
+    id: "superusers",
+    title: "Application superusers",
+    icon: ShieldCheck,
+    description:
+      "Create approved BelivrHQ application superusers in live or staging.",
+    owner: true,
   },
   {
     id: "administrators",
@@ -1767,6 +1777,23 @@ export default function Dashboard() {
               </section>
             </>
           )}
+          {view === "superusers" && owner && (
+            <ApplicationSuperuser
+              key={session.account.id + environment}
+              environment={environment!}
+              environments={
+                session.availableEnvironments || session.account.environments
+              }
+              busy={busy}
+              onSwitch={(next) => {
+                void confirm("switch", { environment: next }, async () => {
+                  await loadSession();
+                  setView("superusers");
+                });
+              }}
+              onConfirm={confirm}
+            />
+          )}
           {view === "profile" && (
             <div className="two-columns">
               <section className="card">
@@ -2120,7 +2147,7 @@ function scrub(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [
         k,
-        /password|secret|token/i.test(k) ? "[not displayed]" : scrub(v),
+        /password|secret|token|^code$/i.test(k) ? "[not displayed]" : scrub(v),
       ]),
     );
   return value;
