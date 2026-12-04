@@ -6,6 +6,11 @@ updates:
       interval: weekly
       day: tuesday
     open-pull-requests-limit: 5
+    # React/import/accessibility plugins currently support ESLint through v9.
+    # Review the plugin peer ranges before taking an ESLint major upgrade.
+    ignore:
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
     groups:
       compatible-dependencies:
         update-types: [minor, patch]
