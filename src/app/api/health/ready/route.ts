@@ -15,7 +15,7 @@ export async function GET() {
           status: "healthy",
           service: "admin",
           siteOrigin: config.origin,
-          durableState: config.cloud ? "postgres" : "encrypted-local",
+          durableState: config.storeURL ? "postgres" : "encrypted-local",
         },
       },
       { headers: { "Cache-Control": "no-store" } },

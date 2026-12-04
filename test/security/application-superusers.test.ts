@@ -16,7 +16,6 @@ const registrations: ApplicationRegistration = {
   email: "new-superuser@example.test",
   firstName: "ApprovalApplicant",
   lastName: "Applicant",
-  password: "Unique synthetic password 2026!",
   phone: "",
   churchMode: "new",
   churchName: "Synthetic church",
@@ -38,6 +37,7 @@ async function setup() {
       churchId: "22222222-2222-4222-8222-222222222222",
       branchId: "33333333-3333-4333-8333-333333333333",
       role: "super_admin" as const,
+      invitationSent: true,
     }));
   const users = new ApplicationSuperusers(f.store, mail, provision),
     actions = new ActionService(f.store, f.auth, f.db, users),
@@ -77,7 +77,6 @@ it("sends approval before provisioning and stores no applicant fields, password 
   const serialized = JSON.stringify(state);
   for (const value of [
     registrations.email,
-    registrations.password,
     registrations.firstName,
     registrations.churchName!,
     f.code(),
@@ -323,7 +322,7 @@ it("sends exclusively to the fixed admin mailbox through the existing provider w
   const sent = JSON.parse(request!.body as string);
   expect(sent.to).toEqual([APPROVAL_EMAIL]);
   expect(sent.text).toContain("0123456789");
-  expect(sent.text).not.toContain(registrations.password);
+  expect(sent.text).not.toContain("Unique synthetic password 2026!");
   expect(request!.headers).toHaveProperty(
     "Idempotency-Key",
     "belivrhq-application-superuser/approval-id",
@@ -358,7 +357,7 @@ it("local provisioning adapter pins TLS, project, new-account mode and super_adm
   );
   module(
     "@supabase/supabase-js",
-    "exports.createClient=(url,key)=>({auth:{admin:{async createUser(){return {data:{user:{id:'synthetic'}}}},async deleteUser(){return {error:null}},url,key}}});",
+    `exports.createClient=(url,key)=>({auth:{admin:{async createUser(){return {data:{user:{id:'synthetic'}}}},async generateLink(){return {data:{user:{id:"synthetic",email:"new-superuser@example.test"},properties:{hashed_token:"a".repeat(64)}}}},async deleteUser(){return {error:null}},url,key}}});`,
   );
   fs.writeFileSync(
     path.join(f.config.root, "scripts/ops/backend.cjs"),
@@ -366,11 +365,76 @@ it("local provisioning adapter pins TLS, project, new-account mode and super_adm
   );
   const { applicationProvisioner } =
     await import("../../src/server/application-provisioner");
-  await applicationProvisioner(f.config)(registrations, "staging");
+  const transport = vi.fn<typeof fetch>(
+    async () =>
+      new Response(JSON.stringify({ id: "synthetic-invitation-mail" }), {
+        status: 200,
+      }),
+  );
+  const result = await applicationProvisioner(f.config, transport)(
+    registrations,
+    "staging",
+  );
+  expect(result.invitationSent).toBe(true);
+  const message = JSON.parse(transport.mock.calls[0][1]!.body as string);
+  expect(message.to).toEqual([registrations.email]);
+  const link = new URL(
+    message.text
+      .split("\n")
+      .find((line: string) => line.startsWith("https://")),
+  );
+  expect(link.origin).toBe("https://staging.belivrhq.com");
+  expect(link.searchParams.get("token_hash")).toBeNull();
+  expect(link.hash).toContain("token_hash=");
+  expect(JSON.stringify(result)).not.toContain("a".repeat(64));
   const captured = JSON.parse(fs.readFileSync(capture, "utf8"));
   expect(captured.options.ssl.rejectUnauthorized).toBe(true);
   expect(captured.options.host).toContain("knmlbctuukwsrxdwndst");
   expect(captured.input.role).toBe("super_admin");
   expect(captured.input.authMode).toBe("new");
   expect(captured.input.authId).toBe("");
+  expect(captured.input.password.length).toBeGreaterThan(60);
+  expect(JSON.stringify(message)).not.toContain(captured.input.password);
+});
+
+it("refuses a caller-supplied password in the invitation-only registration contract", async () => {
+  const f = await setup();
+  await expect(
+    f.users.request(f.actor, {
+      ...registrations,
+      password: "Owner must not choose this password 2026!",
+    }),
+  ).rejects.toThrow();
+  expect(f.mail).not.toHaveBeenCalled();
+});
+
+it("keeps verified account creation consumed when only invitation delivery needs review", async () => {
+  const f = await setup(),
+    approval = await f.users.request(f.actor, registrations);
+  f.provision.mockResolvedValueOnce({
+    profileId: "11111111-1111-4111-8111-111111111111",
+    churchId: "22222222-2222-4222-8222-222222222222",
+    branchId: "33333333-3333-4333-8333-333333333333",
+    role: "super_admin",
+    invitationSent: false,
+  });
+  const payload = {
+    approvalId: approval.approvalId,
+    code: f.code(),
+    registration: registrations,
+  };
+  const result = await f.users.complete(f.actor, payload);
+  expect(result.invitationSent).toBe(false);
+  expect(result.message).toContain("Do not register it again");
+  await expect(f.users.complete(f.actor, payload)).rejects.toThrow(
+    /expired, used/,
+  );
+  expect(f.provision).toHaveBeenCalledTimes(1);
+  expect(
+    (await f.store.read()).audit.some(
+      (a) =>
+        a.action === "application-superuser.invitation" &&
+        a.outcome === "delivery-review",
+    ),
+  ).toBe(true);
 });

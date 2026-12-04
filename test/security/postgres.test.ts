@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import { fixture } from "./fixture";
 import { DatabaseService } from "../../src/server/database";
 import { ControlStore } from "../../src/server/store";
+import fs from "node:fs";
+import path from "node:path";
+import { handoffControlState } from "../../src/server/control-handoff";
 import { encrypt } from "../../src/server/crypto";
 const raw = process.env.ADMIN_TEST_DATABASE_URL;
 describe.skipIf(!raw)(
@@ -224,6 +227,69 @@ describe.skipIf(!raw)(
       } finally {
         await a.close();
         await b.close();
+      }
+    });
+    it("hands off the identical encrypted owner account, refuses overwrite and disables local fallback", async () => {
+      const client = new Client(local(names.staging));
+      await client.connect();
+      await client.query("DROP SCHEMA belivrhq_admin CASCADE");
+      await client.query(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF; END $$;",
+      );
+      await client.end();
+      const initial = await f.store.read(),
+        before = fs.readFileSync(
+          path.join(f.config.stateDir, "admin-state.enc"),
+        );
+      const config = { ...f.config, root: process.cwd() };
+      let persisted = false;
+      const factory = () => new Pool(local(names.staging));
+      await expect(
+        handoffControlState(
+          config,
+          () => {
+            throw Error("Simulated private configuration write failure");
+          },
+          factory,
+        ),
+      ).rejects.toThrow(/write failure/);
+      await expect(f.store.read()).rejects.toThrow(/moved to durable/);
+      const receipt = await handoffControlState(
+        config,
+        () => {
+          persisted = true;
+        },
+        factory,
+      );
+      expect(persisted).toBe(true);
+      expect(receipt.accounts).toBe(1);
+      const durable = new ControlStore(
+        { ...config, storeURL: config.databases.staging.url },
+        factory,
+      );
+      try {
+        const remote = await durable.read();
+        expect(remote.accounts).toEqual(initial.accounts);
+        expect(remote.accounts[0].password).toBe(initial.accounts[0].password);
+        expect(remote.accounts[0].secret).toBe(initial.accounts[0].secret);
+        await expect(f.store.read()).rejects.toThrow(/moved to durable/);
+        expect(
+          fs.readFileSync(path.join(f.config.stateDir, "admin-state.enc")),
+        ).toEqual(before);
+        await durable.mutate((state) => {
+          state.accounts[0].name = "Updated durable owner";
+        });
+        await expect(
+          handoffControlState(config, () => {}, factory),
+        ).rejects.toThrow(/Refusing to overwrite/);
+        expect(
+          fs.existsSync(
+            path.join(f.config.stateDir, "durable-control-state.json"),
+          ),
+        ).toBe(true);
+        await expect(f.store.read()).rejects.toThrow(/moved to durable/);
+      } finally {
+        await durable.close();
       }
     });
   },

@@ -1,5 +1,5 @@
--- OPTIONAL future serverless control state, on the EXISTING STAGING project only.
--- Not applied by this application, CI, startup, bootstrap or local tests.
+-- Explicit local-to-production control-state handoff, EXISTING STAGING only.
+-- Applied only by the reviewed handoff helper; never automatically at app/CI startup.
 -- Keep this independent schema outside application public-schema refreshes.
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS belivrhq_admin AUTHORIZATION postgres;

@@ -12,7 +12,7 @@ Database connections are pinned to the existing live/staging project references 
 
 Control state contains encrypted administrator credentials, sessions, invitations, confirmations, audit history, observations and transfer jobs. Local storage uses AES-256-GCM, private files, a directory lock and atomic fsync/rename writes. Audit records have a chained HMAC and exclude record contents. Integrity failures block access. This provides application-level tamper detection; an attacker controlling the operating system and encryption key can still replace/forge state. Keep the workstation and key secure.
 
-The optional future Postgres store encrypts the same payload, uses row locks and a separate non-public schema on staging. It is not enabled locally. Never expose that schema through Supabase APIs, and verify it survives application refreshes. Vercel refuses local-file identity storage.
+The durable Postgres store encrypts the same payload, uses row locks and a separate non-public schema on staging. The approved local-to-production handoff enables it locally using the same encrypted identity state and key. Never expose that schema through Supabase APIs, and verify it survives application refreshes. Vercel refuses local-file identity storage.
 
 Protect `.env.vercel.json`, `.ops`, downloaded exports, MFA recovery codes and encrypted backups. Keep ADMIN_STATE_KEY in a separate password-manager entry or offline backup: losing it loses access to all encrypted dashboard state. Possession of both state and key is administrative access. No automatic reset recovers a lost owner or key. Do not rotate the key by simply editing the environment file; an explicit decrypt/re-encrypt migration is required.
 

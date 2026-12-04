@@ -15,18 +15,6 @@ export const applicationRegistration = z
       .transform((v) => v.toLowerCase()),
     firstName: z.string().trim().min(1).max(80),
     lastName: z.string().trim().min(1).max(80),
-    password: z
-      .string()
-      .min(16)
-      .max(128)
-      .refine(
-        (v) =>
-          /[a-z]/.test(v) &&
-          /[A-Z]/.test(v) &&
-          /\d/.test(v) &&
-          /[^a-zA-Z0-9]/.test(v),
-        "Use upper/lowercase, a number and a symbol.",
-      ),
     phone: z.string().trim().max(40).default(""),
     churchMode: z.enum(["existing", "new"]),
     churchId: z.string().uuid().optional(),
@@ -60,6 +48,7 @@ export interface ProvisionedApplicationUser {
   churchId: string;
   branchId: string;
   role: "super_admin";
+  invitationSent: boolean;
 }
 export type ApprovalMailer = (input: {
   id: string;
@@ -345,6 +334,13 @@ export class ApplicationSuperusers {
         addAudit(state, this.store.config.key, {
           actor: actor.account.id,
           environment: entry.environment,
+          action: "application-superuser.invitation",
+          resource: result.profileId,
+          outcome: result.invitationSent ? "accepted" : "delivery-review",
+        });
+        addAudit(state, this.store.config.key, {
+          actor: actor.account.id,
+          environment: entry.environment,
           action: "application-superuser.provision",
           resource: result.profileId,
           outcome: "success",
@@ -361,8 +357,9 @@ export class ApplicationSuperusers {
     return {
       ...result,
       environment: actor.session.environment,
-      message:
-        "Application superuser created in the selected environment. Sign in to BelivrHQ and configure the application's authenticator security.",
+      message: result.invitationSent
+        ? "A password setup invitation was sent to the applicant’s own email. They must open it, choose their password, then sign in and configure authenticator security."
+        : "The application account was created, but invitation delivery could not be confirmed. Do not register it again. The applicant can use Forgot password on the selected application’s login page once email delivery is available.",
     };
   }
 }

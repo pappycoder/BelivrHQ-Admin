@@ -37,8 +37,6 @@ export default function ApplicationSuperuser({
   const [email, setEmail] = useState(""),
     [firstName, setFirstName] = useState(""),
     [lastName, setLastName] = useState(""),
-    [password, setPassword] = useState(""),
-    [repeat, setRepeat] = useState(""),
     [phone, setPhone] = useState(""),
     [churchMode, setChurchMode] = useState<"existing" | "new">("existing"),
     [churchId, setChurchId] = useState(""),
@@ -53,8 +51,6 @@ export default function ApplicationSuperuser({
   function restart() {
     setApproval(null);
     setRegistration(null);
-    setPassword("");
-    setRepeat("");
     setCode("");
     setResult(null);
   }
@@ -178,12 +174,10 @@ export default function ApplicationSuperuser({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (password !== repeat) return;
               const details: ApplicationRegistration = {
                 email,
                 firstName,
                 lastName,
-                password,
                 phone,
                 churchMode,
                 ...(churchMode === "existing" ? { churchId } : { churchName }),
@@ -194,8 +188,6 @@ export default function ApplicationSuperuser({
                 (data) => {
                   setRegistration(details);
                   setApproval(data as Approval);
-                  setPassword("");
-                  setRepeat("");
                 },
               );
             }}
@@ -226,37 +218,11 @@ export default function ApplicationSuperuser({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            <label htmlFor="application-password">Application password</label>
-            <input
-              id="application-password"
-              type="password"
-              required
-              minLength={16}
-              maxLength={128}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <label htmlFor="application-password-repeat">
-              Repeat application password
-            </label>
-            <input
-              id="application-password-repeat"
-              type="password"
-              required
-              minLength={16}
-              maxLength={128}
-              autoComplete="new-password"
-              value={repeat}
-              onChange={(e) => setRepeat(e.target.value)}
-            />
-            <p className="muted">
-              At least 16 characters, including uppercase, lowercase, a number
-              and a symbol.
+            <p className="notice">
+              After administrator approval, the applicant receives an expiring
+              password setup invitation at their own email. You never choose or
+              see their password.
             </p>
-            {repeat && password !== repeat && (
-              <p role="alert">Passwords must match.</p>
-            )}
             <label htmlFor="application-phone">Phone (optional)</label>
             <input
               id="application-phone"
@@ -305,10 +271,7 @@ export default function ApplicationSuperuser({
               </>
             )}
             <div className="modal-actions">
-              <button
-                className="button primary"
-                disabled={busy || password !== repeat}
-              >
+              <button className="button primary" disabled={busy}>
                 Review and send approval code
               </button>
             </div>

@@ -61,6 +61,13 @@ export class ControlStore {
   }
   private localRead() {
     ensure(
+      !fs.existsSync(
+        path.join(this.config.stateDir, "durable-control-state.json"),
+      ),
+      "This account store has moved to durable storage. Restore its database configuration; local fallback is disabled.",
+      503,
+    );
+    ensure(
       fs.existsSync(this.file()),
       "Run npm run admin:init before starting the dashboard.",
       503,
@@ -101,7 +108,11 @@ export class ControlStore {
         ssl: {
           rejectUnauthorized: true,
           ...(this.config.storeCA
-            ? { ca: fs.readFileSync(this.config.storeCA) }
+            ? {
+                ca: fs.readFileSync(
+                  path.resolve(this.config.root, this.config.storeCA),
+                ),
+              }
             : {}),
         },
         max: 2,

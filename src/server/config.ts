@@ -6,6 +6,10 @@ export const PROJECTS = {
   staging: "knmlbctuukwsrxdwndst",
   live: "wghdeciprsbeinglusbj",
 } as const;
+export const APPLICATION_ORIGINS = {
+  live: "https://www.belivrhq.com",
+  staging: "https://staging.belivrhq.com",
+} as const;
 export type AdminConfig = ReturnType<typeof loadConfig>;
 export function loadConfig(
   root = process.cwd(),
