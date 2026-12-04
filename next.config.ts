@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   distDir: process.env.ADMIN_TEST_BUILD_DIRECTORY || ".next",
   devIndicators: false,
+  outputFileTracingRoot: process.cwd(),
+  turbopack: { root: process.cwd() },
   serverExternalPackages: [
     "pg",
     "@prisma/client",
