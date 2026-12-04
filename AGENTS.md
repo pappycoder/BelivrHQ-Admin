@@ -15,3 +15,15 @@ Use `.env.vercel.json` with shared/preview/production scopes; private files are 
 2026-12-04: User authorizes merging Web #134 and Admin #1, creating/linking this Admin project on the existing Vercel Hobby team, deploying using the canonical environment scopes, and fixing CI/production failures. Preserve the shared durable owner identity and existing keys. Bundle the reviewed application provisioning routine for hosted execution; application migrations remain backend-owned. Keep automatic merging disabled and retain staging acceptance before production. No paid plans or services.
 
 2026-12-04: User requests the remaining open PRs be merged, but explicitly chooses to keep ESLint 9 and close Admin #6 because current React/import/accessibility plugin peer ranges exclude ESLint 10. Preserve checks when integrating #5/#7/#8; use the native Next flat lint configuration, keep the Node 22 runtime and verify staging before manual main promotion. ESLint major updates remain a manual compatibility review.
+
+2026-12-04: User also requests the newly generated dependency PRs be handled and explicitly chooses TypeScript 5 with #15 closed because typescript-eslint rejects TS 7. Integrate Next 16 (#14) and js-yaml 5 (#16) through the same staging acceptance/main promotion gates. Keep Node 22 and the existing free plans.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
