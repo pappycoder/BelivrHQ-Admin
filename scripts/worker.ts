@@ -42,7 +42,7 @@ function copyArguments() {
 }
 export async function tick() {
   await store.publishHeartbeat();
-  const snapshot = await store.read();
+  const snapshot = await store.workerSnapshot();
   if (
     !snapshot.jobs.some(
       (j) =>
