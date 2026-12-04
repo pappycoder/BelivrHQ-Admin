@@ -2,8 +2,19 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   distDir: process.env.ADMIN_TEST_BUILD_DIRECTORY || ".next",
   devIndicators: false,
-  serverExternalPackages: ["pg"],
-  outputFileTracingIncludes: { "/api/**": ["./config/certs/*.crt"] },
+  serverExternalPackages: [
+    "pg",
+    "@prisma/client",
+    "@prisma/adapter-pg",
+    "@supabase/supabase-js",
+  ],
+  outputFileTracingIncludes: {
+    "/api/**": [
+      "./config/certs/*.crt",
+      "./vendor/*.cjs",
+      "./node_modules/.prisma/client/**/*",
+    ],
+  },
   poweredByHeader: false,
   async headers() {
     return [

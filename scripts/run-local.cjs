@@ -12,6 +12,11 @@ if (!fs.existsSync(path.join(root, ".ops/admin-state.enc"))) {
 }
 const mode = process.argv[2];
 if (!["dev", "start"].includes(mode)) process.exit(1);
+const localEnv = {
+  ...process.env,
+  ADMIN_ORIGIN: "http://127.0.0.1:3002",
+  ADMIN_ENVIRONMENTS: process.env.ADMIN_ENVIRONMENTS || "staging,live",
+};
 const worker = spawn(
   process.execPath,
   [
@@ -21,7 +26,7 @@ const worker = spawn(
     path.join(root, "tsconfig.scripts.json"),
     path.join(root, "scripts/worker.ts"),
   ],
-  { cwd: root, stdio: "inherit", shell: false },
+  { cwd: root, stdio: "inherit", shell: false, env: localEnv },
 );
 const app = spawn(
   process.execPath,
@@ -33,7 +38,7 @@ const app = spawn(
     "--port",
     "3002",
   ],
-  { cwd: root, stdio: "inherit", shell: false },
+  { cwd: root, stdio: "inherit", shell: false, env: localEnv },
 );
 let stopping = false;
 function stop() {

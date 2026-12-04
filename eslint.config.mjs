@@ -14,6 +14,7 @@ const configuration = [
       "next-env.d.ts",
       "scripts/lib/release-*.cjs",
       "test/ops/**",
+      "vendor/**",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
