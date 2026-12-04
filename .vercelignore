@@ -1,0 +1,10 @@
+.env*
+.ops
+.git
+node_modules
+test
+docs
+
+.next-browser
+playwright-report
+test-results

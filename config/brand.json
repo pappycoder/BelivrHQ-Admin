@@ -1,0 +1,27 @@
+{
+  "name": "BelivrHQ",
+  "application": "BelivrHQ Admin",
+  "sourceProject": "BelivrHQ-Web",
+  "assets": [
+    {
+      "path": "public/brand/belivrhq-lockup-light.png",
+      "source": "BelivrHQ-Web/public/brand/belivrhq-lockup-light.png",
+      "sha256": "34c628d43f81d13569bb2d14b1173f6f30148775bb4e47c15d9dc5037eecee65"
+    },
+    {
+      "path": "public/brand/belivrhq-lockup-navy.png",
+      "source": "BelivrHQ-Web/public/brand/belivrhq-lockup-navy.png",
+      "sha256": "119f5e8d26d1397013a47170d1c17944685b8b84f5499180483b656dceaeb0fe"
+    },
+    {
+      "path": "public/brand/belivrhq-emblem.png",
+      "source": "BelivrHQ-Web/public/brand/belivrhq-emblem.png",
+      "sha256": "154e942ee6f041c56619903ad74d6b9c1673f910b71e5930546b24bcebe5622f"
+    },
+    {
+      "path": "src/app/icon.png",
+      "source": "BelivrHQ-Web/public/brand/belivrhq-favicon.png",
+      "sha256": "62c5c35633ec99ac93e3661eadc3fb6945b26401c3921dc7e3150f6a96716ffd"
+    }
+  ]
+}

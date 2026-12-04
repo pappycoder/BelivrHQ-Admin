@@ -1,0 +1,15 @@
+{
+  "primary": {
+    "projectId": "",
+    "orgId": "",
+    "main": {
+      "environment": "production",
+      "domain": ""
+    },
+    "staging": {
+      "environment": "preview",
+      "domain": "",
+      "smokeTransport": "vercel-authenticated"
+    }
+  }
+}
