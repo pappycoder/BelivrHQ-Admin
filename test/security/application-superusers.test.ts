@@ -371,10 +371,23 @@ it("local provisioning adapter pins TLS, project, new-account mode and super_adm
         status: 200,
       }),
   );
-  const result = await applicationProvisioner(f.config, transport)(
-    registrations,
-    "staging",
-  );
+  const runtime = async () => {
+    const requireBackend = process
+      .getBuiltinModule("module")
+      .createRequire(path.join(f.config.root, "package.json"));
+    return {
+      engine: requireBackend("./scripts/ops/backend.cjs"),
+      PrismaClient: requireBackend("@prisma/client").PrismaClient,
+      PrismaPg: requireBackend("@prisma/adapter-pg").PrismaPg,
+      createClient: requireBackend("@supabase/supabase-js").createClient,
+    };
+  };
+  f.config.cloud = true;
+  const result = await applicationProvisioner(
+    f.config,
+    transport,
+    runtime,
+  )(registrations, "staging");
   expect(result.invitationSent).toBe(true);
   const message = JSON.parse(transport.mock.calls[0][1]!.body as string);
   expect(message.to).toEqual([registrations.email]);

@@ -1,0 +1,10 @@
+{
+  "source": "BelivrHQ-Backend",
+  "module": "scripts/ops/backend.cjs",
+  "routineSHA256": "ecf21a6099ee428f295f7e352322aacec50d4c2199119e691cb441aee8a47085",
+  "schemaSHA256": "a585d9cac7b9228fa5c39d2945414774340250b28a2939725eee5f6e1b3422b7",
+  "migrationsOwnedBy": "BelivrHQ-Backend",
+  "adminRunsMigrations": false,
+  "bundledSHA256": "842abf45060e16beb31789a045b18d146a49822ad7505363e4e241d15a394c73",
+  "backendCommit": "7e969c55bae371e05a5034bc70f568b54da13aa4"
+}
