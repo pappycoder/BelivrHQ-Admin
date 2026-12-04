@@ -35,3 +35,27 @@ test("never pushes redacted values, client-prefixed credentials or multiline ass
       plan({ shared, preview: {}, production: {} }, "production"),
     );
 });
+
+test("hosted Preview receives no live credentials while Production keeps owner-selected access", () => {
+  const config = {
+    shared: {
+      LIVE_DATABASE_URL: "private-live",
+      LIVE_SUPABASE_SERVICE_ROLE_KEY: "private-live-key",
+      STAGING_DATABASE_URL: "private-staging",
+    },
+    preview: {},
+    production: {},
+  };
+  assert.equal(
+    plan(config, "preview").some((x) => x.name.startsWith("LIVE_")),
+    false,
+  );
+  assert.equal(
+    plan(config, "preview").some((x) => x.name === "STAGING_DATABASE_URL"),
+    true,
+  );
+  assert.equal(
+    plan(config, "production").some((x) => x.name === "LIVE_DATABASE_URL"),
+    true,
+  );
+});
