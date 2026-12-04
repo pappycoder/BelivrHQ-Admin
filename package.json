@@ -63,7 +63,7 @@
     "typescript": "^5",
     "vitest": "^4.1.12",
     "ts-node": "^10.9.2",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-next": "^15.5.29",
     "js-yaml": "^4.3.2",
     "@types/pg": "^8.23.1",
