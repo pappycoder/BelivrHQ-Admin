@@ -1,0 +1,230 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { Client, Pool } from "pg";
+import { randomUUID } from "node:crypto";
+import { fixture } from "./fixture";
+import { DatabaseService } from "../../src/server/database";
+import { ControlStore } from "../../src/server/store";
+import { encrypt } from "../../src/server/crypto";
+const raw = process.env.ADMIN_TEST_DATABASE_URL;
+describe.skipIf(!raw)(
+  "disposable PostgreSQL: records, isolation, concurrency and durable state",
+  () => {
+    const f = raw ? fixture() : null!,
+      suffix = randomUUID().replaceAll("-", "").slice(0, 10),
+      names = {
+        staging: `badmin_${suffix}_staging_test`,
+        live: `badmin_${suffix}_live_test`,
+      };
+    let root: Client, db: DatabaseService;
+    const pools: Pool[] = [];
+    const local = (database: string) => {
+      const u = new URL(raw!);
+      u.pathname = "/" + database;
+      return { connectionString: u.toString(), ssl: false };
+    };
+    beforeAll(async () => {
+      const url = new URL(raw!);
+      expect(["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)).toBe(
+        true,
+      );
+      expect(url.pathname).toMatch(/_admin_test$/);
+      if (url.searchParams.has("host"))
+        expect(url.searchParams.get("host")).toMatch(
+          /^\/tmp\/belivrhq-admin-pg-/,
+        );
+      root = new Client({ connectionString: raw, ssl: false });
+      await root.connect();
+      for (const name of Object.values(names)) {
+        await root.query(`CREATE DATABASE "${name}"`);
+        const client = new Client(local(name));
+        await client.connect();
+        await client.query(
+          `CREATE SCHEMA auth;CREATE SCHEMA storage;CREATE TABLE auth.users(id uuid PRIMARY KEY,encrypted_password text);CREATE TABLE storage.objects(id uuid PRIMARY KEY,metadata jsonb);CREATE TABLE public.members(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text UNIQUE NOT NULL,amount numeric DEFAULT 0,metadata jsonb,created_at timestamptz DEFAULT now());CREATE TABLE public.profile_authenticators(user_id uuid PRIMARY KEY,secret_ciphertext text);`,
+        );
+        await client.query(
+          "INSERT INTO public.members(name,amount,metadata) VALUES($1,$2,$3)",
+          [
+            name === names.live ? "Live sentinel" : "Staging sentinel",
+            12.5,
+            JSON.stringify({ name: "public", api_token: "never export" }),
+          ],
+        );
+        await client.end();
+      }
+      db = new DatabaseService(f.config, (_options, target) => {
+        const pool = new Pool(local(names[target]));
+        pools.push(pool);
+        return pool;
+      });
+    }, 30000);
+    afterAll(async () => {
+      await db?.close();
+      for (const pool of pools) expect(pool.ended).toBe(true);
+      if (root) {
+        for (const name of Object.values(names))
+          await root.query(`DROP DATABASE IF EXISTS "${name}"`);
+        await root.end();
+      }
+      f.cleanup();
+    });
+    it("inventories managed schemas without exposing managed Auth rows", async () => {
+      const overview = await db.overview("staging");
+      expect(overview.tableCount).toBeGreaterThan(0);
+      const catalog = overview.tables;
+      expect(catalog.find((t) => t.id === "auth.users")!.mode).toBe("metadata");
+      expect(
+        catalog.find((t) => t.id === "public.profile_authenticators")!.mode,
+      ).toBe("readonly");
+      await expect(
+        db.records("staging", { table: "auth.users" }),
+      ).rejects.toThrow(/metrics only/);
+    });
+    it("filters actual SQL safely, redacts nested secrets and preserves source identity", async () => {
+      const result = await db.records("staging", {
+        table: "public.members",
+        filters: [{ column: "name", operator: "contains", value: "Staging" }],
+      });
+      expect(result.rows).toHaveLength(1);
+      expect(result.rows[0].values.metadata).toEqual({
+        name: "public",
+        api_token: "[REDACTED]",
+      });
+      const injected = await db.records("staging", {
+        table: "public.members",
+        filters: [
+          {
+            column: "name",
+            operator: "eq",
+            value: "'; DROP TABLE public.members;--",
+          },
+        ],
+      });
+      expect(injected.rows).toHaveLength(0);
+      expect(
+        (await db.records("live", { table: "public.members" })).rows[0].values
+          .name,
+      ).toBe("Live sentinel");
+    });
+    it("creates, updates and deletes staging business records with row versions", async () => {
+      await db.mutate("staging", {
+        operation: "create",
+        table: "public.members",
+        values: {
+          name: "Created safely",
+          amount: "42.5",
+          metadata: { safe: true },
+        },
+      });
+      const created = (
+        await db.records("staging", {
+          table: "public.members",
+          filters: [
+            { column: "name", operator: "eq", value: "Created safely" },
+          ],
+        })
+      ).rows[0];
+      expect(created.values.metadata).toEqual({ safe: true });
+      await db.mutate("staging", {
+        operation: "update",
+        table: "public.members",
+        rows: [created],
+        values: { name: "Updated safely" },
+      });
+      await expect(
+        db.mutate("staging", {
+          operation: "delete",
+          table: "public.members",
+          rows: [created],
+        }),
+      ).rejects.toThrow(/changed/);
+      const updated = (
+        await db.records("staging", {
+          table: "public.members",
+          filters: [
+            { column: "name", operator: "eq", value: "Updated safely" },
+          ],
+        })
+      ).rows[0];
+      await db.mutate("staging", {
+        operation: "delete",
+        table: "public.members",
+        rows: [updated],
+      });
+      expect(
+        (await db.records("live", { table: "public.members" })).rows,
+      ).toHaveLength(1);
+    });
+    it("rolls back a bulk mutation if any selected row is stale", async () => {
+      const original = (
+        await db.records("staging", { table: "public.members" })
+      ).rows[0];
+      await expect(
+        db.mutate("staging", {
+          operation: "update",
+          table: "public.members",
+          values: { amount: "99" },
+          rows: [original, { key: { id: randomUUID() }, version: "0" }],
+        }),
+      ).rejects.toThrow(/changed/);
+      expect(
+        (await db.records("staging", { table: "public.members" })).rows[0]
+          .values.amount,
+      ).toBe("12.5");
+    });
+    it("refuses secret writes, unknown columns and protected tables", async () => {
+      await expect(
+        db.mutate("staging", {
+          operation: "create",
+          table: "public.profile_authenticators",
+          values: { secret_ciphertext: "bad" },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        db.mutate("staging", {
+          operation: "create",
+          table: "public.members",
+          values: { "name) DROP TABLE public.members": "bad" },
+        }),
+      ).rejects.toThrow();
+    });
+    it("provides table growth and index/column metrics from actual catalogs", async () => {
+      const result = await db.analytics("staging", "public.members");
+      expect(result.indexes.length).toBeGreaterThan(0);
+      expect(
+        result.growth.reduce((n, r) => n + Number(r.count), 0),
+      ).toBeGreaterThan(0);
+    });
+    it("serializes encrypted control-state updates across independent connections", async () => {
+      const initial = await f.store.read(),
+        client = new Client(local(names.staging));
+      await client.connect();
+      await client.query(
+        "CREATE SCHEMA belivrhq_admin;CREATE TABLE belivrhq_admin.control_state(id int PRIMARY KEY,payload bytea NOT NULL,worker_seen bigint DEFAULT 0,revision bigint DEFAULT 1,updated_at timestamptz DEFAULT now())",
+      );
+      await client.query(
+        "INSERT INTO belivrhq_admin.control_state(id,payload) VALUES(1,$1)",
+        [encrypt(initial, f.config.key)],
+      );
+      await client.end();
+      const config = { ...f.config, storeURL: f.config.databases.staging.url };
+      const a = new ControlStore(config, () => new Pool(local(names.staging))),
+        b = new ControlStore(config, () => new Pool(local(names.staging)));
+      try {
+        await Promise.all([
+          a.mutate((s) => {
+            s.bootstrapExpiresAt++;
+          }),
+          b.mutate((s) => {
+            s.bootstrapExpiresAt++;
+          }),
+        ]);
+        expect((await a.read()).bootstrapExpiresAt).toBe(
+          initial.bootstrapExpiresAt + 2,
+        );
+      } finally {
+        await a.close();
+        await b.close();
+      }
+    });
+  },
+);

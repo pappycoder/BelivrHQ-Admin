@@ -1,0 +1,393 @@
+import { test, expect, type Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+const columns = [
+  {
+    name: "id",
+    type: "uuid",
+    nullable: false,
+    defaultValue: "Database default",
+    generated: false,
+    primary: true,
+    secret: false,
+  },
+  {
+    name: "name",
+    type: "text",
+    nullable: false,
+    defaultValue: null,
+    generated: false,
+    primary: false,
+    secret: false,
+  },
+  {
+    name: "amount",
+    type: "numeric",
+    nullable: true,
+    defaultValue: "Database default",
+    generated: false,
+    primary: false,
+    secret: false,
+  },
+  {
+    name: "created_at",
+    type: "timestamp with time zone",
+    nullable: false,
+    defaultValue: "Database default",
+    generated: false,
+    primary: false,
+    secret: false,
+  },
+];
+const table = {
+  id: "public.members",
+  schema: "public",
+  name: "members",
+  estimatedRows: 1248,
+  bytes: 2621440,
+  indexBytes: 524288,
+  deadRows: 12,
+  lastAnalyze: "2026-12-04T00:00:00Z",
+  columns,
+  mode: "editable",
+  reason: "Synthetic business-record fixture",
+  rls: true,
+  scans: 12,
+  indexScans: 230,
+};
+const rows = [
+  {
+    id: "b1111111-1111-4111-8111-111111111111",
+    name: "Alice Fixture",
+    amount: "12.5",
+    created_at: "2026-12-04T00:00:00Z",
+  },
+  {
+    id: "c1111111-1111-4111-8111-111111111111",
+    name: "Ben Fixture",
+    amount: "42",
+    created_at: "2026-12-04T00:00:00Z",
+  },
+];
+async function fixtures(page: Page) {
+  await page.route("**/api/admin/overview", async (route) => {
+    const environment =
+      route.request().headers()["x-admin-environment"] || "staging";
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          at: "2026-12-04T12:00:00Z",
+          environment,
+          project:
+            environment === "live"
+              ? "wghdeciprsbeinglusbj"
+              : "knmlbctuukwsrxdwndst",
+          databaseBytes: 21556371,
+          tableCount: 3,
+          estimatedRows: environment === "live" ? 4567 : 1248,
+          indexBytes: 524288,
+          deadRows: 12,
+          connections: 4,
+          cacheHitPercent: 99.8,
+          commits: 52343,
+          rollbacks: 4,
+          rollbackPercent: 0.1,
+          deadlocks: 0,
+          tempBytes: 0,
+          statsResetAt: "2026-12-01T00:00:00Z",
+          storage: { files: 10, bytes: 22180450 },
+          activity: [{ state: "idle", count: 3 }],
+          tables: [
+            table,
+            {
+              ...table,
+              id: "public.churches",
+              name: "churches",
+              bytes: 420000,
+              estimatedRows: 32,
+            },
+            {
+              ...table,
+              id: "auth.users",
+              schema: "auth",
+              name: "users",
+              mode: "metadata",
+              bytes: 210000,
+              estimatedRows: 64,
+            },
+          ],
+          observations: [
+            { at: "2026-12-04T11:00:00Z", commits: 32000 },
+            { at: "2026-12-04T11:15:00Z", commits: 38000 },
+            { at: "2026-12-04T11:30:00Z", commits: 39000 },
+            { at: "2026-12-04T11:45:00Z", commits: 48000 },
+            { at: "2026-12-04T12:00:00Z", commits: 52343 },
+          ],
+          limitations: [
+            "Synthetic browser fixture; row counts illustrate planner estimates.",
+          ],
+        },
+      },
+    });
+  });
+  await page.route("**/api/admin/catalog", (route) =>
+    route.fulfill({ json: { success: true, data: [table] } }),
+  );
+  await page.route("**/api/admin/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === "export") {
+      await route.fulfill({
+        json: {
+          success: true,
+          data: {
+            environment: "staging",
+            result: {
+              kind: "records",
+              rows: rows.map((values) => ({ values })),
+              limit: 10000,
+              hasMore: false,
+              at: "2026-12-04T12:00:00Z",
+            },
+          },
+        },
+      });
+    } else if (["read", "create", "update", "delete"].includes(input.action)) {
+      await route.fulfill({
+        json: {
+          success: true,
+          data: {
+            environment: route.request().headers()["x-admin-environment"],
+            result:
+              input.action === "read"
+                ? {
+                    table,
+                    columns: columns.map((c) => c.name),
+                    rows: rows.map((values, i) => ({
+                      values,
+                      key: { id: values.id },
+                      version: String(20 + i),
+                    })),
+                    hasMore: false,
+                    limit: 25,
+                    at: "2026-12-04T12:00:00Z",
+                  }
+                : { changed: 2 },
+          },
+        },
+      });
+    } else await route.continue();
+  });
+}
+async function login(page: Page) {
+  await fixtures(page);
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("owner@example.test");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("Synthetic browser password 2026!");
+  await page
+    .getByLabel("Authenticator or recovery code", { exact: true })
+    .fill(
+      "browser-recovery-" +
+        createHash("sha256")
+          .update(test.info().title)
+          .digest("hex")
+          .slice(0, 20),
+    );
+  await page.getByRole("button", { name: "Sign in securely" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+}
+async function approve(page: Page) {
+  const dialog = page.getByRole("dialog", {
+    name: "Confirm administrative action",
+  });
+  await expect(dialog).toBeVisible();
+  const phrase = await dialog
+    .locator(".confirmation-phrase code")
+    .textContent();
+  await expect(
+    dialog.getByRole("button", { name: "Confirm action" }),
+  ).toBeDisabled();
+  await dialog.getByLabel("Confirmation text", { exact: true }).fill(phrase!);
+  await dialog.getByRole("button", { name: "Confirm action" }).click();
+  await expect(dialog).not.toBeVisible();
+}
+test("secure sign-in and responsive overview expose real controls without client credentials", async ({
+  page,
+}) => {
+  await login(page);
+  await expect(page.getByText("20.6 MB", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Synthetic browser fixture", { exact: false }),
+  ).toBeVisible();
+  const response = await page.request.get("/api/admin/session");
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const body = await response.json();
+  expect(JSON.stringify(body)).not.toMatch(/secret|password|recovery/);
+  const csp = (await page.request.get("/")).headers()[
+    "content-security-policy"
+  ];
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).not.toContain("'unsafe-inline'; script");
+  fs.mkdirSync(path.resolve(".ops/ui-preview"), { recursive: true });
+  await page.screenshot({
+    path: ".ops/ui-preview/overview-desktop.png",
+    fullPage: true,
+  });
+});
+test("switching database requires typed confirmation and clears the displayed scope", async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByLabel("Database environment").selectOption("live");
+  await expect(page.getByRole("dialog")).toContainText(
+    "SWITCH DATABASE TO LIVE",
+  );
+  await approve(page);
+  await expect(
+    page.getByText("Live records are locked for editing", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("4,567", { exact: true })).toBeVisible();
+});
+test("records require confirmation, allow multiselect and version-bound bulk editing", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "Database explorer", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Load records", exact: true }).click();
+  await approve(page);
+  await expect(page.getByText("Alice Fixture", { exact: true })).toBeVisible();
+  await page.getByLabel("Select record 1", { exact: true }).check();
+  await page.getByLabel("Select record 2", { exact: true }).check();
+  await page
+    .getByRole("button", { name: "Update selected", exact: true })
+    .click();
+  const editor = page.getByRole("dialog", {
+    name: "Update 2 selected records",
+  });
+  await editor.getByRole("checkbox", { name: "name", exact: true }).check();
+  await editor
+    .getByRole("textbox", { name: "name", exact: true })
+    .fill("Updated fixture");
+  await editor.getByRole("button", { name: "Review update" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Confirm administrative action" }),
+  ).toContainText("UPDATE STAGING public.members");
+  await approve(page);
+  await expect(
+    page.getByText("Choose your filters, then confirm Load records."),
+  ).toBeVisible();
+});
+test("administrator invitation remains private, owner controlled and dashboard only", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "Administrators", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Invite administrator", exact: true })
+    .click();
+  await page
+    .getByLabel("Recipient email")
+    .fill("synthetic-invite@example.test");
+  await page.getByRole("button", { name: "Review invitation" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Confirm administrative action" }),
+  ).toContainText("INVITE CONTROL synthetic-invite@example.test [STAGING]");
+  await approve(page);
+  await expect(
+    page.getByRole("dialog", { name: "Private administrator invitation" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Invitation link")).toHaveValue(/#invite=/);
+});
+test("cross-site requests are refused even with a valid owner session", async ({
+  page,
+}) => {
+  await login(page);
+  const result = await page.request.post("/api/admin/confirmations", {
+    headers: {
+      Origin: "https://attacker.example",
+      "X-Admin-Request": "1",
+      "X-Admin-Environment": "staging",
+    },
+    data: { action: "read", payload: { table: "public.members" } },
+  });
+  expect(result.status()).toBe(403);
+});
+test("mobile navigation remains usable and the transfer destination cannot become live", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page
+    .getByRole("button", { name: "Database transfers", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Refresh staging from live" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("knmlbctuukwsrxdwndst", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Review and queue staging refresh" }),
+  ).toBeDisabled();
+  await page.screenshot({
+    path: ".ops/ui-preview/transfers-mobile.png",
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+test("encrypted owner recovery backups download only after confirmation", async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole("button", { name: "My account", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Encrypted control backup", exact: true })
+    .click();
+  const download = page.waitForEvent("download");
+  await approve(page);
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.enc$/);
+  const bytes = fs.readFileSync((await file.path())!);
+  expect(bytes.subarray(0, 8).toString()).toBe("BLVRAD01");
+  expect(bytes.includes(Buffer.from("Synthetic browser password"))).toBe(false);
+});
+
+test("confirmed XLSX and PDF downloads include the existing brand", async ({
+  page,
+}) => {
+  await login(page);
+  for (const format of ["XLSX", "PDF"]) {
+    await page.getByRole("button", { name: format, exact: true }).click();
+    const pending = page.waitForEvent("download");
+    await approve(page);
+    const file = await pending;
+    const bytes = fs.readFileSync((await file.path())!);
+    expect(file.suggestedFilename()).toContain("staging");
+    if (format === "PDF") {
+      expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(bytes.length).toBeGreaterThan(10000);
+    } else {
+      const { default: ExcelJS } = await import("exceljs");
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(bytes as never);
+      expect(book.creator).toBe("BelivrHQ Admin");
+      expect(book.getWorksheet("Records")!.getCell("B2").text).toBe(
+        "Alice Fixture",
+      );
+      expect(book.getWorksheet("Export metadata")!.getImages().length).toBe(1);
+    }
+  }
+});

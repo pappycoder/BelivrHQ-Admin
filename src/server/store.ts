@@ -1,0 +1,240 @@
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { Pool, type PoolConfig } from "pg";
+import { type AdminConfig, databaseIdentity } from "./config";
+import { decrypt, encrypt, mac, canonical, same } from "./crypto";
+import { ensure } from "./errors";
+import type { Audit, State } from "./types";
+export function addAudit(
+  state: State,
+  key: string,
+  fields: Pick<
+    Audit,
+    "actor" | "environment" | "action" | "resource" | "outcome"
+  > & { detail?: string },
+) {
+  const entry = {
+    id: randomUUID(),
+    at: new Date().toISOString(),
+    ...fields,
+    detail: fields.detail || "",
+    previous: state.audit.at(-1)?.signature || "0",
+  };
+  state.audit.push({ ...entry, signature: mac(key, canonical(entry)) });
+  return entry.id;
+}
+export function verifyAudit(state: State, key: string) {
+  let previous = "0";
+  for (const entry of state.audit) {
+    const { signature, ...fields } = entry;
+    ensure(
+      fields.previous === previous &&
+        same(mac(key, canonical(fields)), signature),
+      "Audit integrity verification failed. Keep this dashboard offline and review the private backup.",
+      503,
+    );
+    previous = signature;
+  }
+}
+export class ControlStore {
+  private pool?: Pool;
+  constructor(
+    readonly config: AdminConfig,
+    private readonly poolFactory: (options: PoolConfig) => Pool = (options) =>
+      new Pool(options),
+  ) {}
+  private decode(bytes: Buffer) {
+    const state = decrypt<State>(bytes, this.config.key);
+    ensure(
+      state.version === 1 &&
+        Array.isArray(state.accounts) &&
+        Array.isArray(state.audit),
+      "Unrecognized control state.",
+      503,
+    );
+    verifyAudit(state, this.config.key);
+    return state;
+  }
+  private file() {
+    return path.join(this.config.stateDir, "admin-state.enc");
+  }
+  private localRead() {
+    ensure(
+      fs.existsSync(this.file()),
+      "Run npm run admin:init before starting the dashboard.",
+      503,
+    );
+    const stat = fs.lstatSync(this.file());
+    ensure(
+      stat.isFile() &&
+        !stat.isSymbolicLink() &&
+        !(stat.mode & 0o077) &&
+        stat.size <= 32 * 1024 * 1024,
+      "Control state must be a private, bounded regular file.",
+      503,
+    );
+    const state = this.decode(fs.readFileSync(this.file()));
+    const heartbeat = path.join(this.config.stateDir, "worker-heartbeat");
+    if (fs.existsSync(heartbeat)) {
+      const h = fs.lstatSync(heartbeat);
+      ensure(
+        h.isFile() && !h.isSymbolicLink() && !(h.mode & 0o077) && h.size < 64,
+        "Worker heartbeat must be private.",
+        503,
+      );
+      const value = Number(fs.readFileSync(heartbeat, "utf8"));
+      state.workerSeen =
+        Number.isFinite(value) && value <= Date.now() + 1000 ? value : 0;
+    }
+    return state;
+  }
+  private database() {
+    if (!this.pool) {
+      const url = databaseIdentity(this.config.storeURL, "staging");
+      this.pool = this.poolFactory({
+        host: url.hostname,
+        port: 5432,
+        database: "postgres",
+        user: decodeURIComponent(url.username),
+        password: decodeURIComponent(url.password),
+        ssl: {
+          rejectUnauthorized: true,
+          ...(this.config.storeCA
+            ? { ca: fs.readFileSync(this.config.storeCA) }
+            : {}),
+        },
+        max: 2,
+        connectionTimeoutMillis: 10000,
+        statement_timeout: 10000,
+      });
+      this.pool.on("error", () =>
+        console.warn(
+          "Admin control-state connection interrupted; provider details suppressed.",
+        ),
+      );
+    }
+    return this.pool;
+  }
+  async read(): Promise<State> {
+    if (!this.config.storeURL) return this.localRead();
+    const result = await this.database().query(
+      "SELECT payload,worker_seen FROM belivrhq_admin.control_state WHERE id=1",
+    );
+    ensure(
+      result.rowCount === 1,
+      "Durable control state has not been initialized. Apply the reviewed control-state migration and import the encrypted local state before enabling hosted access.",
+      503,
+    );
+    const state = this.decode(result.rows[0].payload);
+    state.workerSeen = Number(result.rows[0].worker_seen || 0);
+    return state;
+  }
+  async mutate<T>(fn: (state: State) => T): Promise<T> {
+    if (this.config.storeURL) {
+      const client = await this.database().connect();
+      try {
+        await client.query("BEGIN");
+        const result = await client.query(
+          "SELECT payload,worker_seen FROM belivrhq_admin.control_state WHERE id=1 FOR UPDATE",
+        );
+        ensure(
+          result.rowCount === 1,
+          "Durable control state is uninitialized.",
+          503,
+        );
+        const state = this.decode(result.rows[0].payload);
+        state.workerSeen = Number(result.rows[0].worker_seen || 0);
+        const value = fn(state);
+        ensure(
+          !(value instanceof Promise),
+          "Control-state transactions require synchronous callbacks.",
+          503,
+        );
+        const bytes = encrypt(state, this.config.key);
+        ensure(
+          bytes.length <= 32 * 1024 * 1024,
+          "Control state exceeds its reviewed size; archive it securely before continuing.",
+          503,
+        );
+        await client.query(
+          "UPDATE belivrhq_admin.control_state SET payload=$1,revision=revision+1,updated_at=now() WHERE id=1",
+          [bytes],
+        );
+        await client.query("COMMIT");
+        return value;
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    const lock = path.join(this.config.stateDir, "admin-state.lock");
+    try {
+      fs.mkdirSync(lock, { mode: 0o700 });
+    } catch {
+      throw new Error(
+        "Control state is busy or locked. Retry shortly; do not remove a lock while the local runner is active.",
+      );
+    }
+    try {
+      const state = this.localRead(),
+        value = fn(state);
+      ensure(
+        !(value instanceof Promise),
+        "Control-state transactions require synchronous callbacks.",
+        503,
+      );
+      const bytes = encrypt(state, this.config.key);
+      ensure(
+        bytes.length <= 32 * 1024 * 1024,
+        "Control state exceeds its reviewed size; retain a private archive before continuing.",
+        503,
+      );
+      const temp = path.join(this.config.stateDir, `state-${randomUUID()}.tmp`);
+      try {
+        const fd = fs.openSync(temp, "wx", 0o600);
+        try {
+          fs.writeFileSync(fd, bytes);
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(temp, this.file());
+        const directory = fs.openSync(this.config.stateDir, "r");
+        try {
+          fs.fsyncSync(directory);
+        } finally {
+          fs.closeSync(directory);
+        }
+      } finally {
+        fs.rmSync(temp, { force: true });
+      }
+      return value;
+    } finally {
+      fs.rmdirSync(lock);
+    }
+  }
+  async publishHeartbeat() {
+    const seen = Date.now();
+    if (this.config.storeURL) {
+      await this.database().query(
+        "UPDATE belivrhq_admin.control_state SET worker_seen=$1 WHERE id=1",
+        [seen],
+      );
+      return;
+    }
+    const file = path.join(this.config.stateDir, "worker-heartbeat"),
+      temp = file + "-" + randomUUID();
+    fs.writeFileSync(temp, String(seen), { flag: "wx", mode: 0o600 });
+    try {
+      fs.renameSync(temp, file);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  }
+  async close() {
+    await this.pool?.end();
+  }
+}

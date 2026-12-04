@@ -1,0 +1,246 @@
+name: BelivrHQ Admin CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main, staging]
+
+# Cancel superseded runs on the same branch/PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging' }}
+
+# Direct Git deployments are disabled. Release requires every validation job to pass.
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm run env:git:check
+      - run: npm ci
+      - run: npm run env:test
+      - run: npm run release:test
+      - run: npm run lint
+      - run: npm run typecheck
+
+  audit:
+    name: Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run security:test
+      - run: npm run security:audit
+
+  typecheck:
+    name: Type Check
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npx tsc --noEmit
+
+  build:
+    name: Production Build
+    runs-on: ubuntu-latest
+    needs: lint
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install locked build dependencies under production settings
+        run: npm ci --include=dev
+        env:
+          NODE_ENV: production
+          NPM_CONFIG_OMIT: dev
+      - run: npm run build
+
+  test:
+    name: Admin security and unit tests
+    runs-on: ubuntu-latest
+    needs: lint
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: belivrhq_admin_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ADMIN_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/belivrhq_admin_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm test
+
+  browser:
+    name: Admin browser security
+    runs-on: ubuntu-latest
+    needs: lint
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:e2e
+
+  checks:
+    name: Required admin checks
+    runs-on: ubuntu-latest
+    needs: [lint, audit, typecheck, build, test, browser]
+    if: always()
+    steps:
+      - name: Refuse failed, skipped or cancelled validation
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: node -e 'if (Object.values(JSON.parse(process.env.RESULTS)).some(job => job.result !== "success")) process.exit(1)'
+
+  prepare:
+    name: Prepare checked admin
+    runs-on: ubuntu-latest
+    needs: checks
+    if: vars.ADMIN_RELEASE_ENABLED == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [primary]
+    permissions:
+      contents: read
+      actions: read
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    concurrency:
+      group: admin-release-${{ matrix.profile }}-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      RELEASE_PROFILE: ${{ matrix.profile }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      WEB_RELEASE_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Install pinned deployment CLI
+        run: npm install --global vercel@65.9.0
+      - name: Validate target and checked branch head
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-admin.cjs preflight
+      - name: Deploy candidate and verify readiness
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-admin.cjs prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-candidate-${{ matrix.profile }}
+          path: .ops/release-candidate.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  promote:
+    name: Promote checked admin
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: vars.ADMIN_RELEASE_ENABLED == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [primary]
+    permissions:
+      contents: read
+      actions: read
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    concurrency:
+      group: admin-promotion-${{ matrix.profile }}-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      RELEASE_PROFILE: ${{ matrix.profile }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      WEB_RELEASE_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: admin-candidate-${{ matrix.profile }}
+          path: .ops
+      - run: npm install --global vercel@65.9.0
+      - name: Revalidate staging, promote, smoke and recover
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-admin.cjs promote
+
+  staging-pr:
+    name: Open staging-to-main PR
+    runs-on: ubuntu-latest
+    needs: promote
+    if: vars.ADMIN_RELEASE_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: admin-staging-main-pr
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Create or reuse main PR from accepted staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/staging-main-pr.cjs
