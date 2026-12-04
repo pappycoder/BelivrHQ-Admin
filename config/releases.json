@@ -1,14 +1,14 @@
 {
   "primary": {
-    "projectId": "",
-    "orgId": "",
+    "projectId": "prj_J5rVAxyrdAZtjE8JEsgof89EnEZo",
+    "orgId": "team_5uEgLPJcDkJpzYS3oMbAgc4Y",
     "main": {
       "environment": "production",
-      "domain": ""
+      "domain": "admin.belivrhq.com"
     },
     "staging": {
       "environment": "preview",
-      "domain": "",
+      "domain": "staging-admin.belivrhq.com",
       "smokeTransport": "vercel-authenticated"
     }
   }

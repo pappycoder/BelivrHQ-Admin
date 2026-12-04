@@ -46,6 +46,7 @@ function plan(data, target) {
   return Object.entries({ ...data.shared, ...data[target] })
     .filter(
       ([name]) =>
+        !(target === "preview" && name.startsWith("LIVE_")) &&
         !["BACKEND_COPY_ROOT", "POSTGRES_BIN", "ADMIN_STATE_DIR"].includes(
           name,
         ),

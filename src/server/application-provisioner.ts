@@ -16,12 +16,32 @@ import type {
   ApprovalMailer,
 } from "./application-superusers";
 import { APPROVAL_EMAIL } from "./application-superusers";
+export interface ProvisioningRuntime {
+  engine: {
+    provisionAdmin: (
+      db: unknown,
+      auth: unknown,
+      input: unknown,
+    ) => Promise<Omit<ProvisionedApplicationUser, "invitationSent">>;
+  };
+  PrismaClient: new (options: unknown) => { $disconnect: () => Promise<void> };
+  PrismaPg: new (options: unknown) => unknown;
+  createClient: (
+    url: string,
+    key: string,
+    options: unknown,
+  ) => {
+    auth: {
+      admin: Record<string, unknown> & {
+        createUser: (input: unknown) => Promise<unknown>;
+      };
+    };
+  };
+}
 export function provisioningReady(config: AdminConfig, target: Environment) {
   try {
     databaseIdentity(config.databases[target].url, target);
     return (
-      !config.cloud &&
-      fs.existsSync(path.join(config.backendRoot, "scripts/ops/backend.cjs")) &&
       !!config.application.serviceKeys[target] &&
       !!config.application.mailKey &&
       !!config.application.mailFrom
@@ -37,7 +57,7 @@ export function approvalMailer(
   return async (input) => {
     ensure(
       provisioningReady(config, input.environment),
-      "Configure the local provisioning adapter and existing email delivery credentials before requesting a code.",
+      "Configure the bundled provisioning runtime and existing email delivery credentials before requesting a code.",
       503,
     );
     const from = config.application.mailFrom;
@@ -86,11 +106,12 @@ export function approvalMailer(
     );
   };
 }
-// The existing backend remains the single implementation of profile/church/Auth provisioning.
-// This local adapter is intentionally unavailable on Vercel until that backend is packaged/reviewed there.
+// The verified backend routine is bundled with its own generated client for local/cloud parity.
 export function applicationProvisioner(
   config: AdminConfig,
   transport: typeof fetch = fetch,
+  runtime: () => Promise<ProvisioningRuntime> = async () =>
+    (await import("./provisioning-runtime")).loadProvisioningRuntime(),
 ): ApplicationProvisioner {
   return async (registration: ApplicationRegistration, target: Environment) => {
     let authAttempted = false;
@@ -100,44 +121,12 @@ export function applicationProvisioner(
     try {
       ensure(
         provisioningReady(config, target),
-        "Local provisioning is not configured.",
+        "Application provisioning is not configured.",
         503,
       );
       const connection = config.databases[target],
         url = databaseIdentity(connection.url, target);
-      const requireBackend = process
-        .getBuiltinModule("module")
-        .createRequire(
-          path.join(fs.realpathSync(config.backendRoot), "package.json"),
-        );
-      const engine = requireBackend("./scripts/ops/backend.cjs") as {
-        provisionAdmin: (
-          db: unknown,
-          auth: unknown,
-          input: unknown,
-        ) => Promise<Omit<ProvisionedApplicationUser, "invitationSent">>;
-      };
-      const { PrismaClient } = requireBackend("@prisma/client") as {
-        PrismaClient: new (options: unknown) => {
-          $disconnect: () => Promise<void>;
-        };
-      };
-      const { PrismaPg } = requireBackend("@prisma/adapter-pg") as {
-        PrismaPg: new (options: unknown) => unknown;
-      };
-      const { createClient } = requireBackend("@supabase/supabase-js") as {
-        createClient: (
-          url: string,
-          key: string,
-          options: unknown,
-        ) => {
-          auth: {
-            admin: Record<string, unknown> & {
-              createUser: (input: unknown) => Promise<unknown>;
-            };
-          };
-        };
-      };
+      const { engine, PrismaClient, PrismaPg, createClient } = await runtime();
       const adapter = new PrismaPg({
         host: url.hostname,
         port: 5432,
