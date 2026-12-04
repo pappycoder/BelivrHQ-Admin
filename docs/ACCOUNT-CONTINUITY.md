@@ -11,3 +11,5 @@ The private canonical `.env.vercel.json` then supplies the shared staging contro
 Account identity is retained; the browser must sign in again on a new production hostname because browser cookies belong to their original host. Existing local login sessions can continue after the handoff. If the first owner has not yet been enrolled, the same private bootstrap token claims the first owner directly in durable storage. Local bootstrap renewal still refuses when any administrator exists.
 
 Live-to-staging application refreshes operate on public/Auth/Storage scopes and preserve the independent control schema. Do not delete/recreate the entire staging Supabase project or add dependencies from this schema into public. Backup the encrypted row and keep the key separately. The existing Free database's normal quota/availability limits still apply; no paid fallback is enabled.
+
+The local transfer runner checks a small revision value while idle and downloads the encrypted account/audit payload only when that revision changes. Heartbeats do not increment the revision. This avoids repeatedly consuming Free egress for unchanged audit history.

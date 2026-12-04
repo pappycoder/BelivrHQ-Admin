@@ -39,6 +39,7 @@ export function verifyAudit(state: State, key: string) {
 }
 export class ControlStore {
   private pool?: Pool;
+  private workerCache?: { revision: string; state: State };
   constructor(
     readonly config: AdminConfig,
     private readonly poolFactory: (options: PoolConfig) => Pool = (options) =>
@@ -227,6 +228,31 @@ export class ControlStore {
       fs.rmdirSync(lock);
     }
   }
+  async workerSnapshot(): Promise<State> {
+    if (!this.config.storeURL) return this.read();
+    const revision = await this.database().query(
+      "SELECT revision FROM belivrhq_admin.control_state WHERE id=1",
+    );
+    ensure(
+      revision.rowCount === 1,
+      "Durable control state is uninitialized.",
+      503,
+    );
+    if (this.workerCache?.revision === String(revision.rows[0].revision))
+      return structuredClone(this.workerCache.state);
+    const result = await this.database().query(
+      "SELECT payload,worker_seen,revision FROM belivrhq_admin.control_state WHERE id=1",
+    );
+    ensure(
+      result.rowCount === 1,
+      "Durable control state is uninitialized.",
+      503,
+    );
+    const state = this.decode(result.rows[0].payload);
+    state.workerSeen = Number(result.rows[0].worker_seen || 0);
+    this.workerCache = { revision: String(result.rows[0].revision), state };
+    return structuredClone(state);
+  }
   async publishHeartbeat() {
     const seen = Date.now();
     if (this.config.storeURL) {
@@ -246,6 +272,7 @@ export class ControlStore {
     }
   }
   async close() {
+    this.workerCache = undefined;
     await this.pool?.end();
   }
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { Client, Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { fixture } from "./fixture";
@@ -224,6 +224,32 @@ describe.skipIf(!raw)(
         expect((await a.read()).bootstrapExpiresAt).toBe(
           initial.bootstrapExpiresAt + 2,
         );
+        const observed = new Pool(local(names.staging)),
+          queries = vi.spyOn(observed, "query"),
+          watcher = new ControlStore(config, () => observed);
+        try {
+          await watcher.workerSnapshot();
+          queries.mockClear();
+          await watcher.workerSnapshot();
+          expect(
+            queries.mock.calls
+              .map((call) => String(call[0]))
+              .some((sql) => sql.includes("payload")),
+          ).toBe(false);
+          await a.mutate((state) => {
+            state.accounts[0].name = "Durable revision changed";
+          });
+          expect((await watcher.workerSnapshot()).accounts[0].name).toBe(
+            "Durable revision changed",
+          );
+          expect(
+            queries.mock.calls
+              .map((call) => String(call[0]))
+              .some((sql) => sql.includes("payload")),
+          ).toBe(true);
+        } finally {
+          await watcher.close();
+        }
       } finally {
         await a.close();
         await b.close();
