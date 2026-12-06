@@ -1,3 +1,5 @@
+- **2026-12-06 — Branding PR merge readiness.** Patch vulnerable glob/minimatch resolutions and the ExcelJS unzipper dependency without weakening the security gate. Keep the legacy archiver stream contract and verify buffered/streaming XLSX round trips plus absolute-ignore handling for brace-containing directories.
+
 - **2026-12-06 — Slightly brighter light theme.** Brighten light canvas, secondary surfaces and neutral/mint sidebar panels while preserving readable text/borders, saved theme behaviour and logo variants.
 
 - **2026-12-06 — Match deeper web workspace dark palette.** Admin dark mode uses the web workspace neutral foundation (`#0B0B0B` canvas, `#151515` panels, `#2C2C2C` borders) on desktop and mobile. Preserve saved theme behaviour, correct logo variants and readable state colours.

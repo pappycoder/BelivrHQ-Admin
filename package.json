@@ -29,7 +29,7 @@
     "env:vercel:push:production": "node scripts/vercel-env.cjs production --apply",
     "release:test": "node --test test/ops/*.test.cjs",
     "security:audit": "node scripts/security-audit.cjs",
-    "security:test": "node --test test/ops/audit-policy.test.cjs",
+    "security:test": "node --test test/ops/audit-policy.test.cjs test/ops/spreadsheet-archive.test.cjs",
     "env:test": "node --test test/env/*.test.cjs",
     "admin:bootstrap:renew": "ts-node --transpile-only --project tsconfig.scripts.json scripts/renew-bootstrap.ts",
     "admin:check:databases": "ts-node --transpile-only --project tsconfig.scripts.json scripts/check-databases.ts",
@@ -79,7 +79,8 @@
     "browserslist": "^4.28.7",
     "postcss": "^8.5.23",
     "exceljs": {
-      "uuid": "^11.1.1"
+      "uuid": "^11.1.1",
+      "unzipper": "^0.12.5"
     },
     "brace-expansion@<2": "^1.1.21",
     "brace-expansion@>=4": "^5.0.12",
@@ -88,14 +89,17 @@
     "tinypool": "^2.2.0",
     "vite": "^6.4.3",
     "picomatch@>=4": "^4.0.7",
-    "glob@>=9 <14.0.2": "^14.0.2",
-    "minimatch@>=7 <11.0.9": "^11.0.9",
     "zod": "$zod",
     "cross-spawn@>=7 <8": "^7.1.0",
     "hono": "^4.13.18",
     "effect": "^3.22.1",
     "deepmerge-ts": "^8.0.2",
     "valibot": "^1.4.2",
-    "mysql2": "^3.23.1"
+    "mysql2": "^3.23.1",
+    "glob@>=9 <14.0.6": "^14.0.6",
+    "minimatch@>=7 <11.0.10": "^11.0.10",
+    "archiver-utils": {
+      "glob": "^14.0.6"
+    }
   }
 }

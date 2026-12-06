@@ -50,3 +50,9 @@ Deeper admin verification: production build, scoped ESLint and all 9 desktop/mob
 Light-mode refinement: Brighten light canvas, secondary surfaces and neutral/mint sidebar panels while preserving readable text/borders, saved theme behaviour and logo variants.
 
 Brighter admin light theme: production build and all 9 browser checks passed, including mobile/desktop light and dark views, theme persistence and form/dialog contrast. Updated previews are saved as `admin-workspace-light-brighter-390.png` and `admin-workspace-light-brighter-1440.png`.
+
+### PR merge readiness
+
+The security gate exposed vulnerable archive dependencies. ExcelJS retains its existing archiver API; its unzipper dependency is updated, and archiver-utils resolves patched glob. Modern glob/minimatch ranges use patched versions. Security policy remains fail-closed without new exceptions. The security test command now includes buffered/streaming XLSX round trips and absolute-ignore regression coverage for brace-containing directories. Local unit tests, archive checks and the security gate passed.
+
+Upstream patch references: [glob absolute-ignore fix](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), [minimatch cache fix](https://github.com/advisories/GHSA-3924-r96c-gp9w).
