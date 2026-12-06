@@ -108,6 +108,50 @@ describe.skipIf(!raw)(
           .name,
       ).toBe("Live sentinel");
     });
+    it("refreshes exact counts and filtered rows despite a zero planner estimate", async () => {
+      const query = {
+        table: "public.members",
+        filters: [
+          { column: "name", operator: "eq", value: "Count refresh fixture" },
+        ],
+      };
+      const before = await db.records("staging", query);
+      expect(before.table.estimatedRows).toBe(0);
+      expect(before.totalRows).toBe(1);
+      expect(before.matchedRows).toBe(0);
+      await db.mutate("staging", {
+        operation: "create",
+        table: query.table,
+        values: { name: "Count refresh fixture" },
+      });
+      const after = await db.records("staging", query);
+      try {
+        expect(after.table.estimatedRows).toBe(0);
+        expect(after.totalRows).toBe(2);
+        expect(after.matchedRows).toBe(1);
+        expect(after.rows).toHaveLength(1);
+        const page = await db.records("staging", {
+          table: query.table,
+          pageSize: 1,
+        });
+        expect(page.totalRows).toBe(2);
+        expect(page.matchedRows).toBe(2);
+        expect(page.hasMore).toBe(true);
+        const injection = await db.records("staging", {
+          table: query.table,
+          filters: [{ column: "name", operator: "eq", value: "' OR 1=1; --" }],
+        });
+        expect(injection.totalRows).toBe(2);
+        expect(injection.matchedRows).toBe(0);
+        expect(injection.rows).toHaveLength(0);
+      } finally {
+        await db.mutate("staging", {
+          operation: "delete",
+          table: query.table,
+          rows: after.rows,
+        });
+      }
+    });
     it("creates, updates and deletes staging business records with row versions", async () => {
       await db.mutate("staging", {
         operation: "create",

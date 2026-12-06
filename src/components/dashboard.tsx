@@ -1,6 +1,8 @@
 "use client";
 import Brand from "./brand";
 import ThemeSwitch from "./theme-switch";
+import CopyButton from "./copy-button";
+import Notification from "./notification";
 import ApplicationSuperuser from "./application-superuser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -14,7 +16,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Database,
   FileClock,
   Filter,
@@ -78,6 +79,8 @@ type Records = {
   columns: string[];
   rows: { values: GridRow; key: GridRow; version: string }[];
   hasMore: boolean;
+  totalRows: number;
+  matchedRows: number;
   limit: number;
   at: string;
 };
@@ -249,6 +252,7 @@ export default function Dashboard() {
     (text: string, error = false) => setNotice({ message: text, error }),
     [],
   );
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const fail = useCallback(
     (e: unknown) => {
       if (e instanceof RequestError && e.status === 401) {
@@ -489,11 +493,49 @@ export default function Dashboard() {
     });
   }
   async function readRecords(page = query.page) {
-    await confirm("read", { table: tableId, ...query, page }, (result) => {
-      setRecords(result as Records);
-      setSelection(new Set());
-      setQuery((q) => ({ ...q, page }));
-    });
+    const selected = environment,
+      scope = identityRef.current;
+    await confirm(
+      "read",
+      { table: tableId, ...query, page },
+      async (result) => {
+        const data = result as Records;
+        setRecords(data);
+        setCatalog((tables) =>
+          tables.map((t) => (t.id === data.table.id ? data.table : t)),
+        );
+        setSelection(new Set());
+        setQuery((q) => ({ ...q, page }));
+        notify("Records and exact count refreshed.");
+        if (view === "analytics" && selected) {
+          const metrics = await request<Analytics>(
+            "analytics?table=" + encodeURIComponent(data.table.id),
+            selected,
+          );
+          if (
+            identityRef.current === scope &&
+            environmentRef.current === selected
+          )
+            setAnalytics(metrics);
+        }
+      },
+    );
+  }
+  async function refresh() {
+    if (
+      (view === "tables" || view === "analytics") &&
+      tableId &&
+      table?.mode !== "metadata"
+    ) {
+      await readRecords(0);
+      return;
+    }
+    setBusy(true);
+    try {
+      await reload();
+    } finally {
+      setBusy(false);
+    }
   }
   async function verifyMfa(event: React.FormEvent) {
     event.preventDefault();
@@ -712,7 +754,7 @@ export default function Dashboard() {
               <button
                 className="button"
                 disabled={busy}
-                onClick={() => void reload()}
+                onClick={() => void refresh()}
               >
                 <RefreshCw size={15} /> Refresh
               </button>
@@ -757,20 +799,7 @@ export default function Dashboard() {
               )}
             </span>
           </div>
-          {notice && (
-            <div
-              className={`notice ${notice.error ? "error" : "success"}`}
-              role={notice.error ? "alert" : "status"}
-            >
-              <span>{notice.message}</span>
-              <button
-                aria-label="Dismiss notification"
-                onClick={() => setNotice(null)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-          )}
+          <Notification notice={notice} dismiss={dismissNotice} />
           {view === "overview" && (
             <>
               <div className="stats-grid">
@@ -1043,8 +1072,15 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <span>
-                      {table.estimatedRows.toLocaleString()}{" "}
-                      <small>estimated rows</small>
+                      {(records?.table.id === table.id
+                        ? records.totalRows
+                        : table.estimatedRows
+                      ).toLocaleString()}{" "}
+                      <small>
+                        {records?.table.id === table.id
+                          ? "rows · exact count"
+                          : "estimated rows"}
+                      </small>
                     </span>
                     <span>
                       {bytes(table.bytes)} <small>total size</small>
@@ -1326,14 +1362,18 @@ export default function Dashboard() {
                       empty={
                         table.mode === "metadata"
                           ? "This provider-managed table exposes metrics only."
-                          : "Choose your filters, then confirm Load records."
+                          : records
+                            ? "No records match these filters."
+                            : "Choose your filters, then confirm Load records."
                       }
                     />
                     {records && (
                       <div className="pagination">
                         <span>
-                          Page {query.page + 1} · up to {records.limit} records
-                          · exports capped at 10,000 filtered rows
+                          {records.matchedRows.toLocaleString()} matching
+                          records · Page {query.page + 1} · up to{" "}
+                          {records.limit} records · exports capped at 10,000
+                          filtered rows
                         </span>
                         <div>
                           <button
@@ -1360,10 +1400,21 @@ export default function Dashboard() {
                 <>
                   <div className="stats-grid">
                     <Stat
-                      label="Estimated records"
-                      value={table.estimatedRows.toLocaleString()}
+                      label={
+                        records?.table.id === table.id
+                          ? "Records"
+                          : "Estimated records"
+                      }
+                      value={(records?.table.id === table.id
+                        ? records.totalRows
+                        : table.estimatedRows
+                      ).toLocaleString()}
                       icon={Database}
-                      note="Planner estimate · not an exact count"
+                      note={
+                        records?.table.id === table.id
+                          ? "Exact count from the confirmed refresh"
+                          : "Planner estimate · not an exact count"
+                      }
                     />
                     <Stat
                       label="Index storage"
@@ -1980,22 +2031,14 @@ export default function Dashboard() {
           </p>
           <div className="confirmation-phrase">
             <code>{pending.confirmation.phrase}</code>
-            <button
-              className="icon-button"
-              aria-label="Copy confirmation text"
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(pending.confirmation.phrase)
-                  .catch(() =>
-                    notify(
-                      "Clipboard unavailable; type the confirmation text.",
-                      true,
-                    ),
-                  )
-              }
-            >
-              <Copy size={16} />
-            </button>
+            <CopyButton
+              key={pending.confirmation.id}
+              value={pending.confirmation.phrase}
+              label="Copy confirmation text"
+              successMessage="Confirmation text copied."
+              failureMessage="Clipboard unavailable; type the confirmation text."
+              notify={notify}
+            />
           </div>
           <label htmlFor="confirm-phrase">Confirmation text</label>
           <input
@@ -2087,19 +2130,16 @@ export default function Dashboard() {
           <label htmlFor="private-invite">Invitation link</label>
           <textarea id="private-invite" value={inviteURL} readOnly rows={4} />
           <div className="modal-actions">
-            <button
+            <CopyButton
+              key={inviteURL}
               className="button primary"
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(inviteURL)
-                  .then(() => notify("Private invitation copied."))
-                  .catch(() =>
-                    notify("Select and copy the invitation manually.", true),
-                  )
-              }
-            >
-              <Copy size={16} /> Copy private invitation
-            </button>
+              value={inviteURL}
+              label="Copy private invitation"
+              successMessage="Private invitation copied."
+              failureMessage="Select and copy the invitation manually."
+              notify={notify}
+              showLabel
+            />
           </div>
         </Modal>
       )}
