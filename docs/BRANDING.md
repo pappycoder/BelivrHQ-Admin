@@ -56,3 +56,5 @@ Brighter admin light theme: production build and all 9 browser checks passed, in
 The security gate exposed vulnerable archive dependencies. ExcelJS retains its existing archiver API; its unzipper dependency is updated, and archiver-utils resolves patched glob. Modern glob/minimatch ranges use patched versions. Security policy remains fail-closed without new exceptions. The security test command now includes buffered/streaming XLSX round trips and absolute-ignore regression coverage for brace-containing directories. Local unit tests, archive checks and the security gate passed.
 
 Upstream patch references: [glob absolute-ignore fix](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), [minimatch cache fix](https://github.com/advisories/GHSA-3924-r96c-gp9w).
+
+Browser spreadsheet exports now explicitly load the published ExcelJS browser bundle. This keeps optional Node cloud adapters out of the Next.js client/worker/SSR graph; no AWS SDK was added. A browser-bundle write/read and worker-style ArrayBuffer regression test is included.

@@ -1,3 +1,4 @@
+import { loadBrowserExcelJS } from "./browser-excel";
 import { APP_NAME } from "./brand";
 export function safeCell(value: unknown): string | number | boolean {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -93,7 +94,7 @@ export async function exportData(
     },
   ];
   if (format === "xlsx") {
-    const { Workbook } = await import("exceljs");
+    const { Workbook } = await loadBrowserExcelJS();
     const workbook = new Workbook();
     workbook.creator = APP_NAME;
     for (const set of [{ name: "Export metadata", rows: metadata }, ...sets]) {

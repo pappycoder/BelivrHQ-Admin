@@ -69,3 +69,21 @@ test("archive glob honours absolute ignores inside a directory containing braces
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// The UI/worker entry must use the published browser bundle, not Node cloud adapters.
+test("published browser bundle preserves workbook and worker ArrayBuffer round trips", async () => {
+  const BrowserExcelJS = require("exceljs/dist/exceljs.min.js");
+  const book = new BrowserExcelJS.Workbook();
+  const sheet = book.addWorksheet("Members");
+  sheet.addRows([
+    ["Name", "Giving"],
+    ["Ada Ọlá", 1250.5],
+  ]);
+  sheet.getCell("B2").numFmt = "#,##0.00";
+  const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+  const decoded = new BrowserExcelJS.Workbook();
+  await decoded.xlsx.load(bytes.buffer);
+  assert.equal(decoded.getWorksheet("Members").getCell("A2").value, "Ada Ọlá");
+  assert.equal(decoded.getWorksheet("Members").getCell("B2").value, 1250.5);
+  await assertWorkbook(Buffer.from(bytes));
+});
