@@ -25,7 +25,7 @@ export function Bars({
             <i
               style={{
                 width: `${Math.max(d.value ? 2 : 0, (100 * d.value) / max)}%`,
-                background: i === 0 ? "#1b8c75" : "#91cfc0",
+                background: i === 0 ? "var(--green)" : "var(--mint)",
               }}
             />
           </div>
@@ -86,19 +86,19 @@ export function Trend({
               x2="694"
               y1={y}
               y2={y}
-              stroke="#e7edf2"
+              stroke="var(--border)"
               strokeDasharray="4 5"
             />
           ))}
-          <path d={`${line} L694,155 L34,155 Z`} fill="#e6f5ef" />
-          <path d={line} fill="none" stroke="#1b8c75" strokeWidth="3" />
+          <path d={`${line} L694,155 L34,155 Z`} fill="var(--success-soft)" />
+          <path d={line} fill="none" stroke="var(--green)" strokeWidth="3" />
           {coords.map((p, i) => (
             <g key={i} onMouseEnter={() => setHover(i)}>
               <circle
                 cx={p.x}
                 cy={p.y}
                 r={hover === i ? 5 : 3}
-                fill="#1b8c75"
+                fill="var(--green)"
               />
               <rect
                 x={p.x - 12}
@@ -113,10 +113,16 @@ export function Trend({
               </rect>
             </g>
           ))}
-          <text x="34" y="182" fill="#7b8797" fontSize="10">
+          <text x="34" y="182" fill="var(--muted)" fontSize="10">
             {points[0]?.label}
           </text>
-          <text x="694" y="182" textAnchor="end" fill="#7b8797" fontSize="10">
+          <text
+            x="694"
+            y="182"
+            textAnchor="end"
+            fill="var(--muted)"
+            fontSize="10"
+          >
             {points.at(-1)?.label}
           </text>
         </svg>

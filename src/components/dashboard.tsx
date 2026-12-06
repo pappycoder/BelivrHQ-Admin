@@ -1,5 +1,6 @@
 "use client";
 import Brand from "./brand";
+import ThemeSwitch from "./theme-switch";
 import ApplicationSuperuser from "./application-superuser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -542,13 +543,15 @@ export default function Dashboard() {
   if (loading)
     return (
       <div className="loading-screen">
-        <Brand tone="navy" subtitle={false} />
+        <ThemeSwitch />
+        <Brand subtitle={false} />
         <p>Opening your private workspace…</p>
       </div>
     );
   if (fatal)
     return (
       <div className="loading-screen">
+        <ThemeSwitch />
         <ShieldCheck size={36} />
         <h1>Private setup required</h1>
         <p>{fatal}</p>
@@ -642,6 +645,7 @@ export default function Dashboard() {
             <strong>{current.title}</strong>
           </div>
           <div className="topbar-controls">
+            <ThemeSwitch />
             <span className="secure-badge">
               <ShieldCheck size={14} /> Secure session
             </span>
