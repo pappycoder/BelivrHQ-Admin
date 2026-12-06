@@ -5,9 +5,9 @@
   --ink: #182321;
   --muted: #586d68;
   --border: #d7e2df;
-  --bg: #f4f7f6;
+  --bg: #f9fbfa;
   --surface: #ffffff;
-  --surface-muted: #edf3f1;
+  --surface-muted: #f4f7f6;
   --green: #06494a;
   --mint: #53cbb2;
   --red: #a83237;
@@ -23,7 +23,7 @@
   --warning-border: #e7d8ad;
   --on-primary: #ffffff;
   --primary-hover: #0a6060;
-  --panel-background: linear-gradient(145deg, #e3f2ec, #f7f3eb);
+  --panel-background: linear-gradient(145deg, #eef8f3, #fcfaf6);
   font-family:
     "BelivrHQ Inter",
     Inter,

@@ -1,3 +1,5 @@
+- **2026-12-06 — Slightly brighter light theme.** Brighten light canvas, secondary surfaces and neutral/mint sidebar panels while preserving readable text/borders, saved theme behaviour and logo variants.
+
 - **2026-12-06 — Match deeper web workspace dark palette.** Admin dark mode uses the web workspace neutral foundation (`#0B0B0B` canvas, `#151515` panels, `#2C2C2C` borders) on desktop and mobile. Preserve saved theme behaviour, correct logo variants and readable state colours.
 
 - **2026-12-06 — Theme-aware brand follow-up.** Full saved light/dark themes across access and workspace views; semantic surfaces/states/chart colours, theme-matched wordmark/symbol, pre-paint preference, system fallback and cross-tab sync. Keep all existing access and confirmation safeguards.

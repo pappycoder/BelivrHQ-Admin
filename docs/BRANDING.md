@@ -46,3 +46,7 @@ Dark mode uses the same neutral palette as the web workspace: `#0B0B0B` canvas, 
 The deeper admin dark palette matches the web workspace foundations at all widths. Secondary surfaces use `#1E1E1E`; sidebar and access panels use a neutral `#151515` to `#0B0B0B` gradient. The full-colour light-theme artwork and reversed dark-theme artwork continue to follow the saved theme.
 
 Deeper admin verification: production build, scoped ESLint and all 9 desktop/mobile theme checks passed, including saved/system preferences, correct logos, and form/dialog contrast. Updated previews: `admin-workspace-dark-deeper-390.png` and `admin-workspace-dark-deeper-1440.png` in the branding evidence directory.
+
+Light-mode refinement: Brighten light canvas, secondary surfaces and neutral/mint sidebar panels while preserving readable text/borders, saved theme behaviour and logo variants.
+
+Brighter admin light theme: production build and all 9 browser checks passed, including mobile/desktop light and dark views, theme persistence and form/dialog contrast. Updated previews are saved as `admin-workspace-light-brighter-390.png` and `admin-workspace-light-brighter-1440.png`.
