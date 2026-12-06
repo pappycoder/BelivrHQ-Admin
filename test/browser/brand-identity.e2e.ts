@@ -94,11 +94,11 @@ for (const width of [390, 1440])
         const root = page.locator("html");
         await expect(root).toHaveAttribute("data-theme", theme);
         if (theme === "dark") {
-          await expect(root).toHaveCSS("background-color", "rgb(18, 18, 18)");
+          await expect(root).toHaveCSS("background-color", "rgb(11, 11, 11)");
           const panel = page
             .locator(signedIn ? ".stat-card" : ".access-page")
             .first();
-          await expect(panel).toHaveCSS("background-color", "rgb(28, 28, 28)");
+          await expect(panel).toHaveCSS("background-color", "rgb(21, 21, 21)");
         }
         const surface = signedIn ? ".sidebar" : ".access-story";
         const kind = signedIn && width <= 950 ? "symbol" : "wordmark";

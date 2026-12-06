@@ -41,4 +41,8 @@ Full theme checks cover 390px/1440px access and workspace screens in both themes
 
 Final admin verification: production build, ESLint, TypeScript and all 47 active unit tests passed (8 existing skips). All 9 theme browser checks passed, including modal/form contrast. Desktop screenshots are saved in `docs/ux/evidence/branding-themes-2026-12-06/`.
 
-Dark mode uses the same neutral palette as the web workspace: `#121212` canvas, `#1C1C1C` surfaces and `#333333` borders. Navigation/access panels stay charcoal; teal and mint remain identity/action accents.
+Dark mode uses the same neutral palette as the web workspace: `#0B0B0B` canvas, `#151515` surfaces and `#2C2C2C` borders. Navigation/access panels stay charcoal; teal and mint remain identity/action accents.
+
+The deeper admin dark palette matches the web workspace foundations at all widths. Secondary surfaces use `#1E1E1E`; sidebar and access panels use a neutral `#151515` to `#0B0B0B` gradient. The full-colour light-theme artwork and reversed dark-theme artwork continue to follow the saved theme.
+
+Deeper admin verification: production build, scoped ESLint and all 9 desktop/mobile theme checks passed, including saved/system preferences, correct logos, and form/dialog contrast. Updated previews: `admin-workspace-dark-deeper-390.png` and `admin-workspace-dark-deeper-1440.png` in the branding evidence directory.
