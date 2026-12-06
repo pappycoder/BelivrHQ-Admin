@@ -2270,3 +2270,16 @@ textarea::placeholder {
     gap: 6px;
   }
 }
+
+/* Toasts live in the active dialog's top layer when a confirmation is open. */
+.admin-toast.notice {
+  position: fixed;
+  z-index: 1000;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  box-shadow: 0 12px 40px #0003;
+  overflow-wrap: anywhere;
+}
+@media print { .admin-toast { display: none; } }

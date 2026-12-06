@@ -376,6 +376,21 @@ export class DatabaseService {
       const filters = filterSQL(table, input),
         limit = exportLimit || input.pageSize,
         offset = exportLimit ? 0 : input.page * input.pageSize;
+      const counts = (
+        await client.query(
+          `SELECT count(*)::text AS total,${filters.sql ? `count(*) FILTER (WHERE ${filters.sql.slice(" WHERE ".length)})` : "count(*)"}::text AS matched FROM ${quote(table.schema)}.${quote(table.name)}`,
+          filters.values,
+        )
+      ).rows[0];
+      const totalRows = Number(counts.total),
+        matchedRows = Number(counts.matched);
+      ensure(
+        Number.isSafeInteger(totalRows) &&
+          totalRows >= 0 &&
+          Number.isSafeInteger(matchedRows) &&
+          matchedRows >= 0,
+        "The record count exceeds the supported range.",
+      );
       const order = (column: Column) =>
         quote(column.name) + (/^json/.test(column.type) ? "::text" : "");
       const tie = columns
@@ -403,6 +418,8 @@ export class DatabaseService {
           };
         }),
         hasMore: result.rows.length > limit,
+        totalRows,
+        matchedRows,
         limit,
         at: new Date().toISOString(),
       };

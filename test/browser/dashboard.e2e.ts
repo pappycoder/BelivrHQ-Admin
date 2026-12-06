@@ -214,6 +214,8 @@ async function fixtures(page: Page) {
                       version: String(20 + i),
                     })),
                     hasMore: false,
+                    totalRows: rows.length,
+                    matchedRows: rows.length,
                     limit: 25,
                     at: "2026-12-04T12:00:00Z",
                   }
@@ -350,6 +352,24 @@ test("administrator invitation remains private, owner controlled and dashboard o
     page.getByRole("dialog", { name: "Private administrator invitation" }),
   ).toBeVisible();
   await expect(page.getByLabel("Invitation link")).toHaveValue(/#invite=/);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => {} },
+    }),
+  );
+  const invitation = page.getByRole("dialog", {
+    name: "Private administrator invitation",
+  });
+  await invitation
+    .getByRole("button", { name: "Copy private invitation", exact: true })
+    .click();
+  await expect(
+    invitation.getByRole("button", { name: "Copied", exact: true }),
+  ).toBeVisible();
+  await expect(invitation.getByRole("status")).toContainText(
+    "Private invitation copied.",
+  );
 });
 test("cross-site requests are refused even with a valid owner session", async ({
   page,
@@ -558,4 +578,168 @@ test("application approval expires automatically without further form edits", as
     page.getByRole("alert").filter({ hasText: "This code has expired" }),
   ).toBeVisible();
   await expect(complete).toBeDisabled();
+});
+
+test("general Refresh reloads confirmed records and exact counts instead of planner estimates", async ({
+  page,
+}) => {
+  await login(page);
+  await page.route("**/api/admin/catalog", (route) =>
+    route.fulfill({
+      json: { success: true, data: [{ ...table, estimatedRows: 0 }] },
+    }),
+  );
+  let reads = 0;
+  await page.route("**/api/admin/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action !== "read") return route.fallback();
+    expect(input.payload.table).toBe("public.members");
+    expect(input.payload.page).toBe(0);
+    reads++;
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          environment: "staging",
+          result: {
+            table: { ...table, estimatedRows: 0 },
+            columns: columns.map((c) => c.name),
+            rows: rows.slice(0, reads === 1 ? 1 : 2).map((values, i) => ({
+              values,
+              key: { id: values.id },
+              version: String(20 + i),
+            })),
+            totalRows: reads === 1 ? 1 : 3,
+            matchedRows: reads === 1 ? 1 : 3,
+            hasMore: reads > 1,
+            limit: 2,
+            at: new Date().toISOString(),
+          },
+        },
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Database explorer", exact: true })
+    .click();
+  await expect(page.locator(".table-summary")).toContainText(
+    "0 estimated rows",
+  );
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Confirm administrative action" }),
+  ).toBeVisible();
+  expect(reads).toBe(0);
+  await approve(page);
+  await expect(page.locator(".table-summary")).toContainText(
+    "1 rows · exact count",
+  );
+  await expect(page.getByText("Alice Fixture", { exact: true })).toBeVisible();
+  await page.getByLabel("Select record 1", { exact: true }).check();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await approve(page);
+  await expect(page.locator(".table-summary")).toContainText(
+    "3 rows · exact count",
+  );
+  await expect(page.getByText("Ben Fixture", { exact: true })).toBeVisible();
+  await expect(
+    page.getByLabel("Select record 1", { exact: true }),
+  ).not.toBeChecked();
+  await expect(page.locator(".pagination")).toContainText("3 matching records");
+});
+
+test("copy confirmation shows a check and a visible toast inside the active modal", async ({
+  page,
+}) => {
+  await login(page);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          (window as unknown as { copied: string }).copied = value;
+        },
+      },
+    }),
+  );
+  await page
+    .getByRole("button", { name: "Database explorer", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Confirm administrative action",
+  });
+  const phrase = await dialog
+    .locator(".confirmation-phrase code")
+    .textContent();
+  for (const width of [390, 1440])
+    for (const theme of ["light", "dark"]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate((value) => {
+        document.documentElement.dataset.theme = value;
+      }, theme);
+      await dialog
+        .getByRole("button", { name: "Copy confirmation text", exact: true })
+        .click();
+      await expect(
+        dialog.getByRole("button", { name: "Copied", exact: true }),
+      ).toBeVisible();
+      const toast = dialog
+        .getByRole("status")
+        .filter({ hasText: "Confirmation text copied." });
+      await expect(toast).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { copied: string }).copied,
+        ),
+      ).toBe(phrase);
+      const hit = await toast.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+        );
+      });
+      expect(hit).toBe(true);
+      await expect(
+        dialog.getByRole("button", {
+          name: "Copy confirmation text",
+          exact: true,
+        }),
+      ).toBeVisible({ timeout: 4000 });
+    }
+});
+
+test("failed clipboard writes show an actionable error without a copied check", async ({
+  page,
+}) => {
+  await login(page);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("denied");
+        },
+      },
+    }),
+  );
+  await page
+    .getByRole("button", { name: "Database explorer", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Confirm administrative action",
+  });
+  await dialog
+    .getByRole("button", { name: "Copy confirmation text", exact: true })
+    .click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Clipboard unavailable; type the confirmation text.",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Copied", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "Copy confirmation text", exact: true }),
+  ).toBeEnabled();
 });
