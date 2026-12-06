@@ -1,3 +1,7 @@
+- **2026-12-06 — Theme-aware brand follow-up.** Full saved light/dark themes across access and workspace views; semantic surfaces/states/chart colours, theme-matched wordmark/symbol, pre-paint preference, system fallback and cross-tab sync. Keep all existing access and confirmation safeguards.
+
+- **2026-12-06 — Selected Prayer + Church branding.** Use the supplied kit masters and local `selection.json`; wordmark for full identity, structural B for compact navigation/icons, full colour on light surfaces and reversed white/mint on dark surfaces. Regenerate runtime derivatives locally with `npm run brand:generate`; preserve custom workspace accents and tenant-owned export branding. See docs/BRANDING.md.
+
 # BelivrHQ-Admin
 
 Separate local-first platform owner dashboard. Dashboard administrators are distinct from church users. No new paid service, new Supabase project, hosted schema change, invitation delivery, database refresh, GitHub repository creation or deployment without the applicable user request. Never print credentials or bootstrap tokens. Read only pinned live/staging projects; all transfer paths write staging only.

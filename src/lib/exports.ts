@@ -114,7 +114,7 @@ export async function exportData(
       sheet.getRow(1).fill = {
         type: "pattern",
         pattern: "solid",
-        fgColor: { argb: "FF14243D" },
+        fgColor: { argb: "FF06494A" },
       };
       sheet.views = [{ state: "frozen", ySplit: 1 }];
       if (names.length)
@@ -168,7 +168,7 @@ export async function exportData(
     doc.setProperties({ title: APP_NAME + " data export", author: APP_NAME });
     doc.setFontSize(22);
     if (logo) {
-      doc.addImage(logo, "PNG", 20, 0, 160, 88);
+      doc.addImage(logo, "PNG", 36, 17, 140, 31.8);
       doc.setFontSize(19);
       doc.text("Admin export", 185, 42);
     } else doc.text(APP_NAME, 36, 42);
@@ -184,7 +184,7 @@ export async function exportData(
       body: metadata.map((r) => [String(r.field), String(r.value)]),
       styles: { font, fontSize: 8 },
       margin: 36,
-      headStyles: { fillColor: [20, 36, 61], fontStyle: "normal" },
+      headStyles: { fillColor: [6, 73, 74], fontStyle: "normal" },
     });
     for (const set of sets) {
       const names = columns(set.rows);
@@ -207,7 +207,7 @@ export async function exportData(
             ...chunk.map((name) => String(safeCell(row[name]))),
           ]),
           styles: { font, fontSize: 7, overflow: "linebreak", cellPadding: 4 },
-          headStyles: { fillColor: [20, 36, 61], fontStyle: "normal" },
+          headStyles: { fillColor: [6, 73, 74], fontStyle: "normal" },
           margin: 36,
           rowPageBreak: "avoid",
         });

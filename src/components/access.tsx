@@ -1,5 +1,6 @@
 "use client";
 import Brand from "./brand";
+import ThemeSwitch from "./theme-switch";
 import { useState } from "react";
 import { ShieldCheck, LockKeyhole, ArrowRight, Check } from "lucide-react";
 import { request, message } from "../lib/client";
@@ -90,6 +91,9 @@ export default function Access({
       setForm({ ...form, [name]: e.target.value });
   return (
     <main className="access-page">
+      <div className="access-theme-toggle">
+        <ThemeSwitch />
+      </div>
       <section className="access-story">
         <Brand />
         <div>

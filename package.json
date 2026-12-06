@@ -35,7 +35,8 @@
     "admin:check:databases": "ts-node --transpile-only --project tsconfig.scripts.json scripts/check-databases.ts",
     "admin:sync:provisioning": "node scripts/sync-provisioning-env.cjs",
     "admin:handoff": "ts-node --transpile-only --project tsconfig.scripts.json scripts/handoff-control-state.ts",
-    "postinstall": "prisma generate --config .config/prisma.config.ts"
+    "postinstall": "prisma generate --config .config/prisma.config.ts",
+    "brand:generate": "node scripts/gen-brand.mjs"
   },
   "dependencies": {
     "next": "16.4.6",
