@@ -10,6 +10,16 @@ After durable handoff, accounts live in the private staging control row. Restori
 
 A crash can leave `.ops/admin-state.lock`. Stop all app/worker processes and preserve state before removing that empty lock directory. Never remove it while a writer is active. State integrity or unknown job outcomes are not bypassed automatically.
 
+## Refresh records and counts
+
+In Database explorer or Table analytics, the general **Refresh** button starts the existing one-use read confirmation for the selected table. Current query filters and sorting are retained; paging restarts at the first page and previous row selections are cleared after success. **Load records** remains available in the query panel.
+
+The confirmed result includes the exact whole-table count and the query-matched count alongside the rows, read from the same database snapshot. The selected table summary then shows **rows · exact count** instead of its planner estimate. Pagination shows the matching count separately from the loaded page size. Refresh analytics also updates its charts.
+
+Overview and provider-managed metadata continue to label database-wide row totals as estimates; refreshing metadata does not run unrestricted record reads or analyze the database. Exact counts are calculated on demand for the confirmed table and remain subject to the existing query time limits.
+
+Copy buttons show a check for two seconds after a successful clipboard write and display a dismissible toast, including inside confirmation/invitation dialogs. Success toasts clear after four seconds; clipboard-denial errors stay visible with instructions for manual copying. Toasts never include the copied phrase or private invitation URL.
+
 ## Invite an administrator
 
 Open Administrators → Invite administrator. Select email, role and allowed environments. Confirm the exact phrase, then privately share the one-use link. The recipient sets their own password, enrolls an authenticator and saves recovery codes. This grants dashboard access only. The owner can revoke an unused invite, change details/grants or disable an account from Administrators. These operations require fresh MFA and confirmation.
