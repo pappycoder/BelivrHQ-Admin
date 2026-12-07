@@ -70,6 +70,42 @@ describe.skipIf(!raw)(
       }
       f.cleanup();
     });
+    it("reads acquisition cohorts from the existing environment and excludes fixtures", async () => {
+      const c = new Client(local(names.staging)); await c.connect();
+      try {
+        await c.query(`CREATE TABLE public.churches(id text PRIMARY KEY,name text,created_at timestamp);
+          DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+          IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF; END $$;`);
+        // A synthetic read-contract fixture, not an admin migration. Backend owns
+        // deployment and RLS verification; this repository must test independently.
+        await c.query(`CREATE TABLE public.church_acquisition (
+          church_id text PRIMARY KEY REFERENCES public.churches(id),
+          referral_source text, referral_other text, campaign jsonb NOT NULL DEFAULT '{}',
+          created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP);
+          CREATE TABLE public.acquisition_daily (
+            day date NOT NULL,event text NOT NULL,campaign_key text NOT NULL,
+            campaign jsonb NOT NULL,count integer NOT NULL DEFAULT 0,
+            PRIMARY KEY(day,event,campaign_key));`);
+        await c.query(`CREATE TABLE public.subscription_payments(church_id text,status text,application_status text,verified_at timestamp);
+          ALTER TABLE public.members ADD COLUMN church_id text;
+          CREATE TABLE public.attendance(church_id text,created_at timestamp);
+          CREATE TABLE public.transactions(church_id text,status text,created_at timestamp);
+          INSERT INTO public.churches VALUES ('real','Church',now()-interval '45 days'),('test','BHQ-ACCEPTANCE-fixture',now()-interval '45 days');
+          INSERT INTO public.church_acquisition(church_id,referral_source,campaign) VALUES ('real','search','{"source":"google","campaign":"launch"}');
+          INSERT INTO public.members(name,church_id,created_at) VALUES ('Acquisition member','real',now()-interval '40 days');
+          INSERT INTO public.attendance VALUES ('real',now()-interval '40 days');
+          INSERT INTO public.subscription_payments VALUES ('real','success','applied',now()-interval '40 days');
+          INSERT INTO public.acquisition_daily(day,event,campaign_key,campaign,count) VALUES ((now() AT TIME ZONE 'UTC')::date,'landing_visit','real','{"source":"google"}',2),((now() AT TIME ZONE 'UTC')::date,'landing_visit','fixture','{"campaign":"BHQ-CAPACITY-fixture"}',9);`);
+        const today = new Date().toISOString().slice(0,10);
+        const report = await db.acquisition("staging",{start:"2020-01-01",end:today});
+        expect(report.cohorts).toHaveLength(1);
+        expect(report.cohorts[0]).toMatchObject({registrations:1,verified_paid_churches:1,activated_within_30_days:1,activation_percent:"100.0"});
+        expect(report.observations).toHaveLength(1);
+        expect(report.observations[0].observations).toBe(2);
+        expect(JSON.stringify(report)).not.toContain('Acquisition member');
+        await expect(db.acquisition("live",{start:"2020-01-01",end:today})).rejects.toThrow();
+      } finally { await c.query("DELETE FROM public.members WHERE name='Acquisition member'"); await c.end(); }
+    });
     it("inventories managed schemas without exposing managed Auth rows", async () => {
       const overview = await db.overview("staging");
       expect(overview.tableCount).toBeGreaterThan(0);

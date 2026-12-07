@@ -43,6 +43,7 @@ import { exportData, downloadEncryptedBackup } from "../lib/exports";
 import type { Table, Column, ReadInput } from "../server/database";
 import type { Action } from "../server/actions";
 type View =
+  | "acquisition"
   | "overview"
   | "tables"
   | "analytics"
@@ -126,6 +127,8 @@ const views: {
     description:
       "Explore, filter and carefully manage your application records.",
   },
+  { id: "acquisition", title: "Acquisition", icon: BarChart3,
+    description: "Campaigns, registration sources and verified customer activation." },
   {
     id: "analytics",
     title: "Analytics",
@@ -185,6 +188,9 @@ export default function Dashboard() {
     [catalog, setCatalog] = useState<Table[]>([]),
     [tableId, setTableId] = useState(""),
     [tableSearch, setTableSearch] = useState("");
+  const [acquisition, setAcquisition] = useState<{ environment: string; start: string; end: string; cohorts: GridRow[]; observations: GridRow[] } | null>(null);
+  const [acquisitionStart, setAcquisitionStart] = useState(() => new Date(Date.now()-30*86400000).toISOString().slice(0,10));
+  const [acquisitionEnd, setAcquisitionEnd] = useState(() => new Date().toISOString().slice(0,10));
   const [records, setRecords] = useState<Records | null>(null),
     [query, setQuery] = useState(initialQuery),
     [selection, setSelection] = useState(new Set<string>()),
@@ -229,6 +235,7 @@ export default function Dashboard() {
     if (identityRef.current !== identity) {
       setView("overview");
       setOverview(null);
+      setAcquisition(null);
       setCatalog([]);
       setRecords(null);
       setAnalytics(null);
@@ -521,7 +528,14 @@ export default function Dashboard() {
       },
     );
   }
+  async function readAcquisition() {
+    const selected = environment;
+    await confirm("acquisition-read", { start: acquisitionStart, end: acquisitionEnd }, async result => {
+      setAcquisition({ ...(result as { cohorts: GridRow[]; observations: GridRow[] }), environment: selected!, start: acquisitionStart, end: acquisitionEnd });
+    });
+  }
   async function refresh() {
+    if (view === "acquisition") { await readAcquisition(); return; }
     if (
       (view === "tables" || view === "analytics") &&
       tableId &&
@@ -704,6 +718,7 @@ export default function Dashboard() {
                     async () => {
                       setRecords(null);
                       setOverview(null);
+      setAcquisition(null);
                       setTableId("");
                       setCatalog([]);
                       await loadSession();
@@ -731,6 +746,7 @@ export default function Dashboard() {
                   applySession(null);
                   setRecords(null);
                   setOverview(null);
+      setAcquisition(null);
                 } catch (e) {
                   fail(e);
                 }
@@ -800,6 +816,18 @@ export default function Dashboard() {
             </span>
           </div>
           <Notification notice={notice} dismiss={dismissNotice} />
+          {view === "acquisition" && <section className="card acquisition-report">
+            <h2>Acquisition</h2>
+            <p>Visitor observations cover analytics-consenting browsers only. Unknown means no supplied campaign/referral. Payments are server-verified; email clicks measure intent, not messages received. Activation requires a member plus attendance or successful giving within 30 days. Percentages use mature cohorts only.</p>
+            <div className="acquisition-filters">
+              <label>From <input type="date" value={acquisitionStart} onChange={e => { setAcquisition(null); setAcquisitionStart(e.target.value); }} /></label>
+              <label>Through <input type="date" value={acquisitionEnd} onChange={e => { setAcquisition(null); setAcquisitionEnd(e.target.value); }} /></label>
+              <button className="button primary" disabled={busy || !acquisitionStart || !acquisitionEnd} onClick={() => void readAcquisition()}>Load acquisition report</button>
+            </div>
+            <p>Dates use UTC. Results are limited to 500 groups per table. Labelled BHQ-ACCEPTANCE-, BHQ-CAPACITY- and BHQ-RESTORE- church fixtures are excluded from conversion cohorts.</p>
+            <DataGrid label="Acquisition cohorts" selectable={false} rows={acquisition && acquisition.environment === environment && acquisition.start === acquisitionStart && acquisition.end === acquisitionEnd ? acquisition.cohorts : []} columns={["source", "campaign", "referral_source", "registrations", "verified_paid_churches", "activated_within_30_days", "mature_cohort", "activation_percent"]} empty="Load a confirmed report for the selected environment and dates." />
+            <DataGrid label="Consented visitor observations" selectable={false} rows={acquisition && acquisition.environment === environment && acquisition.start === acquisitionStart && acquisition.end === acquisitionEnd ? acquisition.observations : []} columns={["day", "event", "source", "campaign", "observations"]} />
+          </section>}
           {view === "overview" && (
             <>
               <div className="stats-grid">

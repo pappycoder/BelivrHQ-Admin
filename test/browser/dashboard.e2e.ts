@@ -743,3 +743,37 @@ test("failed clipboard writes show an actionable error without a copied check", 
     dialog.getByRole("button", { name: "Copy confirmation text", exact: true }),
   ).toBeEnabled();
 });
+
+test("acquisition reports require confirmation, refresh dates and isolate environments on mobile", async ({ page }) => {
+  test.setTimeout(90000);
+  await login(page);
+  let reads = 0;
+  await page.route("**/api/admin/actions", async route => {
+    const input = route.request().postDataJSON();
+    if(input.action !== "acquisition-read") return route.fallback();
+    reads++;
+    const environment = route.request().headers()["x-admin-environment"] || "staging";
+    return route.fulfill({json:{success:true,data:{environment,result:{cohorts:[{source:"google",campaign:`${environment}-cohort`,referral_source:"search",registrations:3,verified_paid_churches:1,activated_within_30_days:1,mature_cohort:3,activation_percent:"33.3"}],observations:[]}}}});
+  });
+  await page.getByRole("button", {name:"Acquisition",exact:true}).click();
+  expect(reads).toBe(0);
+  await page.getByRole("button",{name:"Load acquisition report",exact:true}).click();
+  expect(reads).toBe(0);
+  await approve(page);
+  await expect(page.getByText("staging-cohort",{exact:true})).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(() => page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.getByLabel("From",{exact:true}).fill("2026-12-01");
+  await expect(page.getByText("staging-cohort",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await approve(page);
+  await expect(page.getByText("staging-cohort",{exact:true})).toBeVisible();
+  expect(reads).toBe(2);
+  await page.getByLabel("Database environment").selectOption("live");
+  await approve(page);
+  await expect(page.getByText("staging-cohort",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Acquisition",exact:true}).click();
+  await page.getByRole("button",{name:"Load acquisition report",exact:true}).click();
+  await approve(page);
+  await expect(page.getByText("live-cohort",{exact:true})).toBeVisible();
+});
