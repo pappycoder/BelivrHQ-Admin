@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { BackupService } from "./backups";
 import { loadConfig } from "./config";
 import { AdminError, ensure } from "./errors";
 import { ControlStore } from "./store";
@@ -213,6 +214,8 @@ export async function handle(
           total: state.audit.length,
         });
       }
+      if (route === "backups")
+        return response(await new BackupService(store, auth).list(actor));
       if (route === "jobs") {
         auth.owner(actor);
         const state = await store.read();
@@ -226,6 +229,20 @@ export async function handle(
       }
     }
     if (request.method === "POST") {
+      if (route === "backups/download") {
+        const input = z
+          .object({
+            id: z.string().uuid(),
+            expiresAt: z.number().int().positive(),
+            signature: z.string().max(128),
+            index: z.number().int().min(0).max(31),
+          })
+          .strict()
+          .parse(await body(request));
+        return response(
+          await new BackupService(store, auth).chunk(actor, input),
+        );
+      }
       if (route === "auth/logout") {
         await auth.logout(actor);
         const r = response({ signedOut: true });

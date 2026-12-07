@@ -24,6 +24,7 @@ export interface Table {
   name: string;
   id: string;
   estimatedRows: number;
+  exactRows?: number;
   bytes: number;
   indexBytes: number;
   deadRows: number;
@@ -270,9 +271,28 @@ export class DatabaseService {
     ensure(table, "Table not found.", 404);
     return table;
   }
-  async overview(target: Environment) {
+  async overview(target: Environment, exact = false) {
     return this.transaction(target, false, async (client) => {
       const tables = await this.catalogWith(client);
+      if (exact) {
+        // One statement, one snapshot, one existing statement timeout; identifiers
+        // come exclusively from the server catalog and are quoted independently.
+        if (tables.length) {
+          const counts = await client.query(
+            tables
+              .map(
+                (table, i) =>
+                  `SELECT $${i + 1}::text AS id,count(*)::text AS count FROM ${quote(table.schema)}.${quote(table.name)}`,
+              )
+              .join(" UNION ALL "),
+            tables.map((table) => table.id),
+          );
+          const byId = new Map(
+            counts.rows.map((row) => [row.id, Number(row.count)]),
+          );
+          for (const table of tables) table.exactRows = byId.get(table.id)!;
+        }
+      }
       const stat = (
         await client.query(
           `SELECT pg_database_size(current_database())::text AS bytes,numbackends,xact_commit::text,xact_rollback::text,blks_read::text,blks_hit::text,deadlocks::text,temp_bytes::text,stats_reset FROM pg_stat_database WHERE datname=current_database()`,
@@ -299,6 +319,8 @@ export class DatabaseService {
         databaseBytes: Number(stat.bytes),
         tableCount: tables.length,
         estimatedRows: tables.reduce((n, t) => n + t.estimatedRows, 0),
+        exactRows: exact ? tables.reduce((n, t) => n + t.exactRows!, 0) : null,
+        countKind: exact ? "exact" : "estimate",
         indexBytes: tables.reduce((n, t) => n + t.indexBytes, 0),
         deadRows: tables.reduce((n, t) => n + t.deadRows, 0),
         connections: Number(stat.numbackends),
@@ -316,7 +338,9 @@ export class DatabaseService {
         activity,
         tables,
         limitations: [
-          "Row counts are PostgreSQL planner estimates, not billing or exact counts.",
+          exact
+            ? "Exact counts share the displayed read-only snapshot; later writes require another refresh."
+            : "Row counts are PostgreSQL planner estimates, not billing or exact counts.",
           "Counters cover the database statistics window, which may reset.",
           "Historical charts begin when this dashboard observes the environment.",
           "Provider billing, CPU, memory and distributed traces are unavailable without a configured provider integration.",
@@ -324,12 +348,16 @@ export class DatabaseService {
       };
     });
   }
-  async acquisition(target: Environment, input: { start: string; end: string }) {
-    return this.transaction(target, false, async client => {
+  async acquisition(
+    target: Environment,
+    input: { start: string; end: string },
+  ) {
+    return this.transaction(target, false, async (client) => {
       await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
       await client.query("SET LOCAL TIME ZONE 'UTC'");
       const dates = [input.start, input.end];
-      const cohorts = await client.query(`
+      const cohorts = await client.query(
+        `
         WITH cohort AS (
           SELECT c.id,c.created_at,COALESCE(a.referral_source,'unknown') AS referral_source,
             COALESCE(a.campaign->>'source','unknown') AS source,
@@ -349,12 +377,17 @@ export class DatabaseService {
           count(*) FILTER(WHERE activated AND created_at<=now()-interval '30 days')::int AS mature_activated,
           round(100.0*count(*) FILTER(WHERE activated AND created_at<=now()-interval '30 days')/
             NULLIF(count(*) FILTER(WHERE created_at<=now()-interval '30 days'),0),1) AS activation_percent
-        FROM cohort GROUP BY source,campaign,referral_source ORDER BY registrations DESC LIMIT 500`, dates);
-      const observations = await client.query(`SELECT day,event,campaign->>'source' AS source,
+        FROM cohort GROUP BY source,campaign,referral_source ORDER BY registrations DESC LIMIT 500`,
+        dates,
+      );
+      const observations = await client.query(
+        `SELECT day,event,campaign->>'source' AS source,
         campaign->>'campaign' AS campaign,sum(count)::int AS observations
         FROM public.acquisition_daily WHERE day >= $1::date AND day <= $2::date
         AND COALESCE(campaign->>'campaign','') !~* '^BHQ-(ACCEPTANCE|CAPACITY|RESTORE)-'
-        GROUP BY day,event,campaign->>'source',campaign->>'campaign' ORDER BY day DESC LIMIT 500`, dates);
+        GROUP BY day,event,campaign->>'source',campaign->>'campaign' ORDER BY day DESC LIMIT 500`,
+        dates,
+      );
       return { cohorts: cohorts.rows, observations: observations.rows };
     });
   }

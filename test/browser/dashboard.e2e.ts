@@ -352,6 +352,9 @@ test("administrator invitation remains private, owner controlled and dashboard o
     page.getByRole("dialog", { name: "Private administrator invitation" }),
   ).toBeVisible();
   await expect(page.getByLabel("Invitation link")).toHaveValue(/#invite=/);
+  await expect(
+    page.getByRole("dialog", { name: "Private administrator invitation" }),
+  ).toContainText("Email delivery is unavailable. You can still copy");
   await page.evaluate(() =>
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -744,36 +747,317 @@ test("failed clipboard writes show an actionable error without a copied check", 
   ).toBeEnabled();
 });
 
-test("acquisition reports require confirmation, refresh dates and isolate environments on mobile", async ({ page }) => {
+test("acquisition reports require confirmation, refresh dates and isolate environments on mobile", async ({
+  page,
+}) => {
   test.setTimeout(90000);
   await login(page);
   let reads = 0;
-  await page.route("**/api/admin/actions", async route => {
+  await page.route("**/api/admin/actions", async (route) => {
     const input = route.request().postDataJSON();
-    if(input.action !== "acquisition-read") return route.fallback();
+    if (input.action !== "acquisition-read") return route.fallback();
     reads++;
-    const environment = route.request().headers()["x-admin-environment"] || "staging";
-    return route.fulfill({json:{success:true,data:{environment,result:{cohorts:[{source:"google",campaign:`${environment}-cohort`,referral_source:"search",registrations:3,verified_paid_churches:1,activated_within_30_days:1,mature_cohort:3,activation_percent:"33.3"}],observations:[]}}}});
+    const environment =
+      route.request().headers()["x-admin-environment"] || "staging";
+    return route.fulfill({
+      json: {
+        success: true,
+        data: {
+          environment,
+          result: {
+            cohorts: [
+              {
+                source: "google",
+                campaign: `${environment}-cohort`,
+                referral_source: "search",
+                registrations: 3,
+                verified_paid_churches: 1,
+                activated_within_30_days: 1,
+                mature_cohort: 3,
+                activation_percent: "33.3",
+              },
+            ],
+            observations: [],
+          },
+        },
+      },
+    });
   });
-  await page.getByRole("button", {name:"Acquisition",exact:true}).click();
+  await page.getByRole("button", { name: "Acquisition", exact: true }).click();
   expect(reads).toBe(0);
-  await page.getByRole("button",{name:"Load acquisition report",exact:true}).click();
+  await page
+    .getByRole("button", { name: "Load acquisition report", exact: true })
+    .click();
   expect(reads).toBe(0);
   await approve(page);
-  await expect(page.getByText("staging-cohort",{exact:true})).toBeVisible();
-  await page.setViewportSize({width:390,height:844});
-  await expect.poll(() => page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.getByLabel("From",{exact:true}).fill("2026-12-01");
-  await expect(page.getByText("staging-cohort",{exact:true})).toHaveCount(0);
-  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByText("staging-cohort", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await page.getByLabel("From", { exact: true }).fill("2026-12-01");
+  await expect(page.getByText("staging-cohort", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await approve(page);
-  await expect(page.getByText("staging-cohort",{exact:true})).toBeVisible();
+  await expect(page.getByText("staging-cohort", { exact: true })).toBeVisible();
   expect(reads).toBe(2);
   await page.getByLabel("Database environment").selectOption("live");
   await approve(page);
-  await expect(page.getByText("staging-cohort",{exact:true})).toHaveCount(0);
-  await page.getByRole("button",{name:"Acquisition",exact:true}).click();
-  await page.getByRole("button",{name:"Load acquisition report",exact:true}).click();
+  await expect(page.getByText("staging-cohort", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Acquisition", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Load acquisition report", exact: true })
+    .click();
   await approve(page);
-  await expect(page.getByText("live-cohort",{exact:true})).toBeVisible();
+  await expect(page.getByText("live-cohort", { exact: true })).toBeVisible();
+});
+
+test("overview Refresh obtains exact table counts and exports each table through confirmation", async ({
+  page,
+}) => {
+  await login(page);
+  await page.route("**/api/admin/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action !== "overview-refresh" && input.action !== "export")
+      return route.fallback();
+    if (input.action === "export") {
+      expect(input.payload.kind).toBe("records");
+      expect(input.payload.query.table).toBe("public.churches");
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            environment: "staging",
+            result: {
+              kind: "records",
+              rows: [{ values: { name: "Export fixture" } }],
+              limit: 10000,
+            },
+          },
+        },
+      });
+    }
+    return route.fulfill({
+      json: {
+        success: true,
+        data: {
+          environment: "staging",
+          result: {
+            at: new Date().toISOString(),
+            environment: "staging",
+            project: "knmlbctuukwsrxdwndst",
+            databaseBytes: 21556371,
+            tableCount: 1,
+            estimatedRows: 0,
+            exactRows: 1,
+            countKind: "exact",
+            indexBytes: 1,
+            deadRows: 0,
+            connections: 1,
+            cacheHitPercent: 100,
+            commits: 1,
+            rollbacks: 0,
+            rollbackPercent: 0,
+            deadlocks: 0,
+            tempBytes: 0,
+            statsResetAt: null,
+            storage: { files: 0, bytes: 0 },
+            activity: [],
+            tables: [
+              {
+                ...table,
+                id: "public.churches",
+                name: "churches",
+                estimatedRows: 0,
+                exactRows: 1,
+              },
+            ],
+            limitations: ["Exact counts at snapshot"],
+          },
+        },
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await approve(page);
+  await expect(page.getByText("Exact records", { exact: true })).toBeVisible();
+  const grid = page
+    .locator(".grid-wrap")
+    .filter({ hasText: "Database tables" });
+  await expect(
+    grid.getByRole("cell", { name: "Exact", exact: true }),
+  ).toBeVisible();
+  await grid
+    .getByRole("button", { name: "Export public.churches records as XLSX" })
+    .click();
+  const download = page.waitForEvent("download");
+  await approve(page);
+  expect((await download).suggestedFilename()).toContain(".xlsx");
+});
+
+test("recovery backup flow is confirmed and downloads a verified ZIP on mobile dark theme", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const id = "d1111111-1111-4111-8111-111111111111";
+  const zip = Buffer.from("PK\x03\x04synthetic encrypted browser fixture");
+  const sha256 = createHash("sha256").update(zip).digest("hex");
+  let completed = false;
+  await page.route("**/api/admin/backups", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          workerOnline: true,
+          rows: completed
+            ? [
+                {
+                  id,
+                  status: "succeeded",
+                  createdAt: new Date().toISOString(),
+                  phase: "Verified encrypted ZIP ready.",
+                  bytes: zip.length,
+                  sha256,
+                  downloadable: true,
+                },
+              ]
+            : [],
+        },
+      },
+    }),
+  );
+  await page.route("**/api/admin/backups/download", (route) =>
+    route.fulfill({
+      json: { success: true, data: { index: 0, data: zip.toString("base64") } },
+    }),
+  );
+  await page.route("**/api/admin/actions", (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === "backup-create") {
+      completed = true;
+      return route.fulfill({
+        json: {
+          success: true,
+          data: { environment: "staging", result: { id, status: "queued" } },
+        },
+      });
+    }
+    if (input.action === "backup-download")
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            environment: "staging",
+            result: {
+              id,
+              expiresAt: Date.now() + 60000,
+              signature: "synthetic",
+              fileName: `belivrhq-staging-backup-${id}.zip`,
+              sha256,
+              bytes: zip.length,
+              chunks: 1,
+            },
+          },
+        },
+      });
+    return route.fallback();
+  });
+  await page
+    .getByRole("button", { name: "Recovery backups", exact: true })
+    .click();
+  const create = page.getByRole("button", { name: "Create encrypted backup" });
+  await expect(create).toBeDisabled();
+  await page
+    .getByLabel("I have stored the backup decryption key separately.", {
+      exact: false,
+    })
+    .check();
+  await page
+    .getByLabel("Both projects remain on their existing Free plans.", {
+      exact: false,
+    })
+    .check();
+  await create.click();
+  await approve(page);
+  await expect(page.getByText("Verified encrypted ZIP ready.")).toBeVisible();
+  await page.getByRole("button", { name: "Download ZIP", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await approve(page);
+  const result = await download;
+  expect(result.suggestedFilename()).toBe(`belivrhq-staging-backup-${id}.zip`);
+  expect(fs.readFileSync((await result.path())!)).toEqual(zip);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  const evidence = path.join(process.cwd(), ".ops/ui-preview/admin-backups");
+  fs.mkdirSync(evidence, { recursive: true, mode: 0o700 });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: path.join(evidence, "recovery-backups-dark-mobile.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page
+    .getByRole("button", { name: "Switch to light theme", exact: true })
+    .click();
+  await page.screenshot({
+    path: path.join(evidence, "recovery-backups-light-desktop.png"),
+    fullPage: true,
+  });
+});
+
+test("administrator invite emails its recipient while keeping the same copy link", async ({
+  page,
+}) => {
+  await login(page);
+  const link = "http://127.0.0.1:3102/#invite=synthetic-emailed-invitation";
+  await page.route("**/api/admin/actions", (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action !== "invite") return route.fallback();
+    expect(input.payload.email).toBe("recipient@example.test");
+    return route.fulfill({
+      json: {
+        success: true,
+        data: {
+          environment: "staging",
+          result: {
+            url: link,
+            email: "recipient@example.test",
+            delivery: "accepted",
+          },
+        },
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Administrators", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Invite administrator", exact: true })
+    .click();
+  await page.getByLabel("Recipient email").fill("recipient@example.test");
+  await page.getByRole("button", { name: "Review invitation" }).click();
+  await approve(page);
+  const dialog = page.getByRole("dialog", {
+    name: "Private administrator invitation",
+  });
+  await expect(dialog).toContainText(
+    "Invitation email accepted for delivery to recipient@example.test",
+  );
+  await expect(dialog.getByLabel("Invitation link")).toHaveValue(link);
+  await expect(
+    dialog.getByRole("button", { name: "Copy private invitation" }),
+  ).toBeVisible();
 });

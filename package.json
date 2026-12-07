@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "node scripts/run-local.cjs start",
     "admin:init": "node scripts/init-admin.cjs",
+    "worker:backup": "ts-node --transpile-only --project tsconfig.scripts.json scripts/backup-worker.ts",
     "worker": "ts-node --transpile-only --project tsconfig.scripts.json scripts/worker.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

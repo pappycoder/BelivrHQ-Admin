@@ -1,4 +1,5 @@
 "use client";
+import BackupPanel from "./backup-panel";
 import Brand from "./brand";
 import ThemeSwitch from "./theme-switch";
 import CopyButton from "./copy-button";
@@ -43,6 +44,7 @@ import { exportData, downloadEncryptedBackup } from "../lib/exports";
 import type { Table, Column, ReadInput } from "../server/database";
 import type { Action } from "../server/actions";
 type View =
+  | "backups"
   | "acquisition"
   | "overview"
   | "tables"
@@ -59,6 +61,8 @@ type Overview = {
   databaseBytes: number;
   tableCount: number;
   estimatedRows: number;
+  exactRows?: number | null;
+  countKind?: "exact" | "estimate";
   indexBytes: number;
   deadRows: number;
   connections: number;
@@ -127,8 +131,13 @@ const views: {
     description:
       "Explore, filter and carefully manage your application records.",
   },
-  { id: "acquisition", title: "Acquisition", icon: BarChart3,
-    description: "Campaigns, registration sources and verified customer activation." },
+  {
+    id: "acquisition",
+    title: "Acquisition",
+    icon: BarChart3,
+    description:
+      "Campaigns, registration sources and verified customer activation.",
+  },
   {
     id: "analytics",
     title: "Analytics",
@@ -148,6 +157,14 @@ const views: {
     title: "Administrators",
     icon: Users,
     description: "Manage the people trusted to operate this dashboard.",
+    owner: true,
+  },
+  {
+    id: "backups",
+    title: "Recovery backups",
+    icon: ShieldCheck,
+    description:
+      "Create and download encrypted recovery ZIPs for the selected environment.",
     owner: true,
   },
   {
@@ -178,6 +195,11 @@ const initialQuery: Omit<ReadInput, "table"> = {
   pageSize: 25,
 };
 export default function Dashboard() {
+  const [backupRefresh, setBackupRefresh] = useState(0);
+  const [inviteDelivery, setInviteDelivery] = useState<{
+    email: string;
+    delivery: string;
+  } | null>(null);
   const [session, setSessionState] = useState<Session | null>(null),
     [setup, setSetup] = useState(false),
     [loading, setLoading] = useState(true),
@@ -188,9 +210,19 @@ export default function Dashboard() {
     [catalog, setCatalog] = useState<Table[]>([]),
     [tableId, setTableId] = useState(""),
     [tableSearch, setTableSearch] = useState("");
-  const [acquisition, setAcquisition] = useState<{ environment: string; start: string; end: string; cohorts: GridRow[]; observations: GridRow[] } | null>(null);
-  const [acquisitionStart, setAcquisitionStart] = useState(() => new Date(Date.now()-30*86400000).toISOString().slice(0,10));
-  const [acquisitionEnd, setAcquisitionEnd] = useState(() => new Date().toISOString().slice(0,10));
+  const [acquisition, setAcquisition] = useState<{
+    environment: string;
+    start: string;
+    end: string;
+    cohorts: GridRow[];
+    observations: GridRow[];
+  } | null>(null);
+  const [acquisitionStart, setAcquisitionStart] = useState(() =>
+    new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
+  );
+  const [acquisitionEnd, setAcquisitionEnd] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
   const [records, setRecords] = useState<Records | null>(null),
     [query, setQuery] = useState(initialQuery),
     [selection, setSelection] = useState(new Set<string>()),
@@ -481,12 +513,19 @@ export default function Dashboard() {
       | "administrators"
       | "invitations",
     format: "pdf" | "xlsx",
+    selectedTable?: string,
   ) {
     const payload = {
       kind,
       format,
-      ...(kind === "records" ? { query: { table: tableId, ...query } } : {}),
-      ...(kind === "analytics" ? { table: tableId } : {}),
+      ...(kind === "records"
+        ? {
+            query: selectedTable
+              ? { table: selectedTable, page: 0, pageSize: 100 }
+              : { table: tableId, ...query },
+          }
+        : {}),
+      ...(kind === "analytics" ? { table: selectedTable || tableId } : {}),
     };
     await confirm("export", payload, async (result) => {
       await exportData(
@@ -530,12 +569,40 @@ export default function Dashboard() {
   }
   async function readAcquisition() {
     const selected = environment;
-    await confirm("acquisition-read", { start: acquisitionStart, end: acquisitionEnd }, async result => {
-      setAcquisition({ ...(result as { cohorts: GridRow[]; observations: GridRow[] }), environment: selected!, start: acquisitionStart, end: acquisitionEnd });
-    });
+    await confirm(
+      "acquisition-read",
+      { start: acquisitionStart, end: acquisitionEnd },
+      async (result) => {
+        setAcquisition({
+          ...(result as { cohorts: GridRow[]; observations: GridRow[] }),
+          environment: selected!,
+          start: acquisitionStart,
+          end: acquisitionEnd,
+        });
+      },
+    );
   }
   async function refresh() {
-    if (view === "acquisition") { await readAcquisition(); return; }
+    if (view === "backups") {
+      setBackupRefresh((n) => n + 1);
+      return;
+    }
+    if (view === "overview") {
+      await confirm("overview-refresh", {}, (result) => {
+        const data = result as Overview;
+        setOverview((previous) => ({
+          ...data,
+          observations: previous?.observations || [],
+        }));
+        setCatalog(data.tables);
+        notify("Overview and exact table counts refreshed.");
+      });
+      return;
+    }
+    if (view === "acquisition") {
+      await readAcquisition();
+      return;
+    }
     if (
       (view === "tables" || view === "analytics") &&
       tableId &&
@@ -718,7 +785,7 @@ export default function Dashboard() {
                     async () => {
                       setRecords(null);
                       setOverview(null);
-      setAcquisition(null);
+                      setAcquisition(null);
                       setTableId("");
                       setCatalog([]);
                       await loadSession();
@@ -746,7 +813,7 @@ export default function Dashboard() {
                   applySession(null);
                   setRecords(null);
                   setOverview(null);
-      setAcquisition(null);
+                  setAcquisition(null);
                 } catch (e) {
                   fail(e);
                 }
@@ -816,18 +883,101 @@ export default function Dashboard() {
             </span>
           </div>
           <Notification notice={notice} dismiss={dismissNotice} />
-          {view === "acquisition" && <section className="card acquisition-report">
-            <h2>Acquisition</h2>
-            <p>Visitor observations cover analytics-consenting browsers only. Unknown means no supplied campaign/referral. Payments are server-verified; email clicks measure intent, not messages received. Activation requires a member plus attendance or successful giving within 30 days. Percentages use mature cohorts only.</p>
-            <div className="acquisition-filters">
-              <label>From <input type="date" value={acquisitionStart} onChange={e => { setAcquisition(null); setAcquisitionStart(e.target.value); }} /></label>
-              <label>Through <input type="date" value={acquisitionEnd} onChange={e => { setAcquisition(null); setAcquisitionEnd(e.target.value); }} /></label>
-              <button className="button primary" disabled={busy || !acquisitionStart || !acquisitionEnd} onClick={() => void readAcquisition()}>Load acquisition report</button>
-            </div>
-            <p>Dates use UTC. Results are limited to 500 groups per table. Labelled BHQ-ACCEPTANCE-, BHQ-CAPACITY- and BHQ-RESTORE- church fixtures are excluded from conversion cohorts.</p>
-            <DataGrid label="Acquisition cohorts" selectable={false} rows={acquisition && acquisition.environment === environment && acquisition.start === acquisitionStart && acquisition.end === acquisitionEnd ? acquisition.cohorts : []} columns={["source", "campaign", "referral_source", "registrations", "verified_paid_churches", "activated_within_30_days", "mature_cohort", "activation_percent"]} empty="Load a confirmed report for the selected environment and dates." />
-            <DataGrid label="Consented visitor observations" selectable={false} rows={acquisition && acquisition.environment === environment && acquisition.start === acquisitionStart && acquisition.end === acquisitionEnd ? acquisition.observations : []} columns={["day", "event", "source", "campaign", "observations"]} />
-          </section>}
+          {view === "acquisition" && (
+            <section className="card acquisition-report">
+              <h2>Acquisition</h2>
+              <p>
+                Visitor observations cover analytics-consenting browsers only.
+                Unknown means no supplied campaign/referral. Payments are
+                server-verified; email clicks measure intent, not messages
+                received. Activation requires a member plus attendance or
+                successful giving within 30 days. Percentages use mature cohorts
+                only.
+              </p>
+              <div className="acquisition-filters">
+                <label>
+                  From{" "}
+                  <input
+                    type="date"
+                    value={acquisitionStart}
+                    onChange={(e) => {
+                      setAcquisition(null);
+                      setAcquisitionStart(e.target.value);
+                    }}
+                  />
+                </label>
+                <label>
+                  Through{" "}
+                  <input
+                    type="date"
+                    value={acquisitionEnd}
+                    onChange={(e) => {
+                      setAcquisition(null);
+                      setAcquisitionEnd(e.target.value);
+                    }}
+                  />
+                </label>
+                <button
+                  className="button primary"
+                  disabled={busy || !acquisitionStart || !acquisitionEnd}
+                  onClick={() => void readAcquisition()}
+                >
+                  Load acquisition report
+                </button>
+              </div>
+              <p>
+                Dates use UTC. Results are limited to 500 groups per table.
+                Labelled BHQ-ACCEPTANCE-, BHQ-CAPACITY- and BHQ-RESTORE- church
+                fixtures are excluded from conversion cohorts.
+              </p>
+              <DataGrid
+                label="Acquisition cohorts"
+                selectable={false}
+                rows={
+                  acquisition &&
+                  acquisition.environment === environment &&
+                  acquisition.start === acquisitionStart &&
+                  acquisition.end === acquisitionEnd
+                    ? acquisition.cohorts
+                    : []
+                }
+                columns={[
+                  "source",
+                  "campaign",
+                  "referral_source",
+                  "registrations",
+                  "verified_paid_churches",
+                  "activated_within_30_days",
+                  "mature_cohort",
+                  "activation_percent",
+                ]}
+                empty="Load a confirmed report for the selected environment and dates."
+              />
+              <DataGrid
+                label="Consented visitor observations"
+                selectable={false}
+                rows={
+                  acquisition &&
+                  acquisition.environment === environment &&
+                  acquisition.start === acquisitionStart &&
+                  acquisition.end === acquisitionEnd
+                    ? acquisition.observations
+                    : []
+                }
+                columns={["day", "event", "source", "campaign", "observations"]}
+              />
+            </section>
+          )}
+          {view === "backups" && environment && (
+            <BackupPanel
+              key={`${environment}:${backupRefresh}`}
+              environment={environment}
+              busy={busy}
+              confirm={confirm}
+              notify={notify}
+              fail={fail}
+            />
+          )}
           {view === "overview" && (
             <>
               <div className="stats-grid">
@@ -838,10 +988,18 @@ export default function Dashboard() {
                   note="Database + indexes + managed data"
                 />
                 <Stat
-                  label="Estimated records"
-                  value={overview?.estimatedRows.toLocaleString() || "—"}
+                  label={
+                    overview?.countKind === "exact"
+                      ? "Exact records"
+                      : "Estimated records"
+                  }
+                  value={
+                    (
+                      overview?.exactRows ?? overview?.estimatedRows
+                    )?.toLocaleString() || "—"
+                  }
                   icon={BarChart3}
-                  note={`${overview?.tableCount ?? "—"} tables · planner estimates`}
+                  note={`${overview?.tableCount ?? "—"} tables · ${overview?.countKind === "exact" ? "confirmed snapshot" : "planner estimates; Refresh for exact counts"}`}
                 />
                 <Stat
                   label="Active connections"
@@ -1008,8 +1166,9 @@ export default function Dashboard() {
                   <div>
                     <h2>Table overview</h2>
                     <p>
-                      All schemas · size and row counts remain estimates where
-                      noted
+                      All schemas · Refresh for exact counts. Public table
+                      exports contain up to 10,000 redacted records; managed
+                      table exports contain metadata.
                     </p>
                   </div>
                   <button
@@ -1021,10 +1180,38 @@ export default function Dashboard() {
                 </div>
                 <DataGrid
                   label="Database tables"
+                  selectable={false}
+                  rowActions={(row) => {
+                    const table = overview?.tables.find((t) => t.id === row.id);
+                    return (
+                      <div className="button-group">
+                        {(["xlsx", "pdf"] as const).map((format) => (
+                          <button
+                            key={format}
+                            className="button"
+                            disabled={busy || !table}
+                            aria-label={`Export ${String(row.id)} ${table?.mode === "metadata" ? "metadata" : "records"} as ${format.toUpperCase()}`}
+                            onClick={() =>
+                              void exportKind(
+                                table?.mode === "metadata"
+                                  ? "analytics"
+                                  : "records",
+                                format,
+                                String(row.id),
+                              )
+                            }
+                          >
+                            {format.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  }}
                   columns={[
                     "table",
                     "schema",
-                    "estimated_rows",
+                    "rows",
+                    "count_type",
                     "total_size",
                     "indexes",
                     "access",
@@ -1033,7 +1220,9 @@ export default function Dashboard() {
                     id: t.id,
                     table: t.name,
                     schema: t.schema,
-                    estimated_rows: t.estimatedRows,
+                    rows: t.exactRows ?? t.estimatedRows,
+                    count_type:
+                      t.exactRows === undefined ? "Estimate" : "Exact",
                     total_size: bytes(t.bytes),
                     indexes: bytes(t.indexBytes),
                     access: t.mode,
@@ -2139,7 +2328,16 @@ export default function Dashboard() {
           onSubmit={(values) => {
             setInviteModal(false);
             void confirm("invite", values, async (result) => {
-              setInviteURL(String((result as { url: string }).url));
+              const invitation = result as {
+                url: string;
+                email: string;
+                delivery: string;
+              };
+              setInviteDelivery({
+                email: invitation.email,
+                delivery: invitation.delivery,
+              });
+              setInviteURL(invitation.url);
               await reload();
             });
           }}
@@ -2150,6 +2348,14 @@ export default function Dashboard() {
           title="Private administrator invitation"
           onClose={() => setInviteURL("")}
         >
+          <div
+            className={`notice ${inviteDelivery?.delivery === "accepted" ? "" : "warning"}`}
+            aria-live="polite"
+          >
+            {inviteDelivery?.delivery === "accepted"
+              ? `Invitation email accepted for delivery to ${inviteDelivery.email}. You can also copy the same link below.`
+              : `Email delivery ${inviteDelivery?.delivery === "unavailable" ? "is unavailable" : "could not be confirmed"}. You can still copy the invitation link and share it privately with ${inviteDelivery?.email || "the invited person"}.`}
+          </div>
           <div className="notice warning">
             This single-use link grants administrator enrollment. Share it only
             with the intended person through a private channel. It expires in 30
