@@ -105,6 +105,8 @@ export interface SuperuserApproval {
     | "review";
 }
 export interface State {
+  backupJobs?: BackupJob[];
+  backupArtifacts?: BackupArtifact[];
   superuserApprovals?: SuperuserApproval[];
   version: 1;
   bootstrapHash: string;
@@ -123,4 +125,27 @@ export interface State {
 export interface Actor {
   account: Account;
   session: Session;
+}
+
+export interface BackupJob {
+  id: string;
+  environment: Environment;
+  actor: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  createdAt: string;
+  expiresAt: number;
+  heartbeat?: number;
+  finishedAt?: string;
+  phase: string;
+  sha256?: string;
+  bytes?: number;
+}
+export interface BackupArtifact {
+  jobId: string;
+  environment: Environment;
+  expiresAt: number;
+  fileName: string;
+  sha256: string;
+  bytes: number;
+  encryptedZip: string;
 }
