@@ -23,10 +23,14 @@ import {
 import { ControlStore, addAudit } from "./store";
 import { AuthService, publicAccount } from "./auth";
 import { DatabaseService, readSchema } from "./database";
+import { BackupService } from "./backups";
 import { PROJECTS } from "./config";
 import type { Actor, State } from "./types";
 export const actionSchema = z.enum([
   "read",
+  "overview-refresh",
+  "backup-create",
+  "backup-download",
   "acquisition-read",
   "create",
   "update",
@@ -92,9 +96,30 @@ export function normalizeAction(action: Action, payload: unknown): unknown {
     return applicationRegistration.parse(payload);
   if (action === "application-superuser-complete")
     return completeRegistration.parse(payload);
-  if (action === "acquisition-read") return z.object({
-    start: z.iso.date(), end: z.iso.date(),
-  }).strict().refine(v => v.start <= v.end && Date.parse(v.end)-Date.parse(v.start)<=366*86400000, "Choose a date range of at most 366 days.").parse(payload);
+  if (action === "acquisition-read")
+    return z
+      .object({
+        start: z.iso.date(),
+        end: z.iso.date(),
+      })
+      .strict()
+      .refine(
+        (v) =>
+          v.start <= v.end &&
+          Date.parse(v.end) - Date.parse(v.start) <= 366 * 86400000,
+        "Choose a date range of at most 366 days.",
+      )
+      .parse(payload);
+  if (action === "backup-create")
+    return z
+      .object({
+        freePlansConfirmed: z.literal(true),
+        keyStoredSeparately: z.literal(true),
+      })
+      .strict()
+      .parse(payload);
+  if (action === "backup-download")
+    return z.object({ id: z.string().uuid() }).strict().parse(payload);
   if (action === "read") return readSchema.parse(payload);
   if (["create", "update", "delete"].includes(action))
     return mutations.parse(payload);
@@ -194,6 +219,7 @@ export class ActionService {
       ![
         "read",
         "acquisition-read",
+        "overview-refresh",
         "export",
         "switch",
         "account-update",
@@ -214,12 +240,23 @@ export class ActionService {
         "job-cancel",
         "invite-revoke",
         "control-backup",
+        "backup-create",
+        "backup-download",
         "application-superuser-request",
         "application-superuser-complete",
       ].includes(action)
     )
       this.auth.owner(actor);
-    if (!["read", "acquisition-read", "export", "switch"].includes(action)) this.auth.fresh(actor);
+    if (
+      ![
+        "read",
+        "acquisition-read",
+        "overview-refresh",
+        "export",
+        "switch",
+      ].includes(action)
+    )
+      this.auth.fresh(actor);
     if (
       ["create", "update", "delete", "application-superuser-complete"].includes(
         action,
@@ -266,9 +303,9 @@ export class ActionService {
             : actor.session.environment;
     const resource = String(
       (action === "acquisition-read" ? "acquisition" : "") ||
-      (action.startsWith("application-superuser-")
-        ? "application-superuser"
-        : "") ||
+        (action.startsWith("application-superuser-")
+          ? "application-superuser"
+          : "") ||
         payload.table ||
         (payload.query as Record<string, unknown> | undefined)?.table ||
         payload.id ||
@@ -320,13 +357,15 @@ export class ActionService {
       resource,
       action,
       warning:
-        action === "transfer"
-          ? "This replaces staging application records, logins and files. Live is read-only. Verified encrypted backups and maintenance are mandatory."
-          : action === "delete"
-            ? "This permanently deletes the selected business records; database foreign-key rules still apply."
-            : actor.session.environment === "live"
-              ? "You are operating on LIVE. Review the exact scope before confirming."
-              : "Review the selected staging scope before confirming.",
+        action === "backup-create"
+          ? "Creates a read-only encrypted database, Auth and file snapshot. Download the ZIP and keep its decryption key separately. Dashboard downloads support archives up to 8 MiB; larger archives remain in the private worker folder. No offsite upload is performed."
+          : action === "transfer"
+            ? "This replaces staging application records, logins and files. Live is read-only. Verified encrypted backups and maintenance are mandatory."
+            : action === "delete"
+              ? "This permanently deletes the selected business records; database foreign-key rules still apply."
+              : actor.session.environment === "live"
+                ? "You are operating on LIVE. Review the exact scope before confirming."
+                : "Review the selected staging scope before confirming.",
     };
   }
   async execute(actor: Actor, input: unknown) {
@@ -426,7 +465,10 @@ export class ActionService {
           }),
         )
         .catch(() => {});
-      if (completed && !["read", "acquisition-read", "export"].includes(dto.action))
+      if (
+        completed &&
+        !["read", "acquisition-read", "export"].includes(dto.action)
+      )
         throw new AdminError(
           503,
           "The action completed but its final audit outcome could not be verified. Review the affected records and audit trail before retrying.",
@@ -445,7 +487,19 @@ export class ActionService {
       return this.applicationUsers.request(actor, payload);
     if (action === "application-superuser-complete")
       return this.applicationUsers.complete(actor, payload);
-    if (action === "acquisition-read") return this.db.acquisition(target, payload as { start: string; end: string });
+    if (action === "acquisition-read")
+      return this.db.acquisition(
+        target,
+        payload as { start: string; end: string },
+      );
+    if (action === "overview-refresh") return this.db.overview(target, true);
+    if (action === "backup-create")
+      return new BackupService(this.store, this.auth).queue(actor);
+    if (action === "backup-download")
+      return new BackupService(this.store, this.auth).authorizeDownload(
+        actor,
+        String(payload.id),
+      );
     if (action === "read") return this.db.records(target, payload);
     if (["create", "update", "delete"].includes(action))
       return this.db.mutate(target, {
@@ -463,7 +517,7 @@ export class ActionService {
         };
       }
       if (kind === "overview")
-        return { kind, data: await this.db.overview(target) };
+        return { kind, data: await this.db.overview(target, true) };
       if (kind === "analytics") {
         ensure(typeof payload.table === "string", "Choose a table.");
         return { kind, data: await this.db.analytics(target, payload.table) };
@@ -575,6 +629,13 @@ export class ActionService {
           "Start the local worker before queuing a transfer.",
           503,
         );
+        ensure(
+          !(state.backupJobs || []).some((j) =>
+            ["queued", "running"].includes(j.status),
+          ),
+          "Wait for the backup to finish before starting a transfer.",
+          409,
+        );
         const id = randomUUID();
         state.jobs.push({
           id,
@@ -623,15 +684,16 @@ export class ActionService {
     if (action === "control-backup") {
       this.auth.owner(actor);
       this.auth.fresh(actor);
+      const snapshot = await this.store.read();
+      // Full application archives have their own recovery key and download flow;
+      // exclude transient ZIP caches from the separate dashboard account backup.
+      snapshot.backupArtifacts = [];
       return {
         fileName:
           "belivrhq-admin-control-" +
           new Date().toISOString().slice(0, 10) +
           ".enc",
-        encrypted: encrypt(
-          await this.store.read(),
-          this.store.config.key,
-        ).toString("base64"),
+        encrypted: encrypt(snapshot, this.store.config.key).toString("base64"),
         keyIncluded: false,
       };
     }

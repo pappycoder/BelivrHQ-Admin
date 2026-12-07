@@ -39,7 +39,7 @@ export function verifyAudit(state: State, key: string) {
 }
 export class ControlStore {
   private pool?: Pool;
-  private workerCache?: { revision: string; state: State };
+  private workerCache?: { revision: string; state: State; loadedAt: number };
   constructor(
     readonly config: AdminConfig,
     private readonly poolFactory: (options: PoolConfig) => Pool = (options) =>
@@ -130,18 +130,9 @@ export class ControlStore {
   }
   async read(): Promise<State> {
     if (!this.config.storeURL) return this.localRead();
-    const result = await this.database().query(
-      "SELECT payload,worker_seen FROM belivrhq_admin.control_state WHERE id=1",
-    );
-    ensure(
-      result.rowCount === 1,
-      "Durable control state has not been initialized. Apply the reviewed control-state migration and import the encrypted local state before enabling hosted access.",
-      503,
-    );
-    const state = this.decode(result.rows[0].payload);
-    state.workerSeen = Number(result.rows[0].worker_seen || 0);
-    return state;
+    return this.workerSnapshot();
   }
+
   async mutate<T>(fn: (state: State) => T): Promise<T> {
     if (this.config.storeURL) {
       const client = await this.database().connect();
@@ -231,15 +222,21 @@ export class ControlStore {
   async workerSnapshot(): Promise<State> {
     if (!this.config.storeURL) return this.read();
     const revision = await this.database().query(
-      "SELECT revision FROM belivrhq_admin.control_state WHERE id=1",
+      "SELECT revision,worker_seen FROM belivrhq_admin.control_state WHERE id=1",
     );
     ensure(
       revision.rowCount === 1,
       "Durable control state is uninitialized.",
       503,
     );
-    if (this.workerCache?.revision === String(revision.rows[0].revision))
-      return structuredClone(this.workerCache.state);
+    if (
+      this.workerCache?.revision === String(revision.rows[0].revision) &&
+      Date.now() - this.workerCache.loadedAt < 30000
+    ) {
+      const state = structuredClone(this.workerCache.state);
+      state.workerSeen = Number(revision.rows[0].worker_seen || 0);
+      return state;
+    }
     const result = await this.database().query(
       "SELECT payload,worker_seen,revision FROM belivrhq_admin.control_state WHERE id=1",
     );
@@ -250,7 +247,11 @@ export class ControlStore {
     );
     const state = this.decode(result.rows[0].payload);
     state.workerSeen = Number(result.rows[0].worker_seen || 0);
-    this.workerCache = { revision: String(result.rows[0].revision), state };
+    this.workerCache = {
+      revision: String(result.rows[0].revision),
+      state,
+      loadedAt: Date.now(),
+    };
     return structuredClone(state);
   }
   async publishHeartbeat() {
@@ -270,6 +271,78 @@ export class ControlStore {
     } finally {
       fs.rmSync(temp, { force: true });
     }
+  }
+  async backupWorkerOnline() {
+    if (this.config.storeURL) {
+      const result = await this.database().query(`SELECT EXISTS(
+        SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+        WHERE l.database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND l.locktype='advisory' AND l.classid=731928 AND l.objid=2 AND l.objsubid=2 AND l.granted
+          AND a.state_change > now()-interval '45 seconds'
+      ) AS online`);
+      return result.rows[0].online === true;
+    }
+    const file = path.join(this.config.stateDir, "backup-worker-heartbeat");
+    if (!fs.existsSync(file)) return false;
+    const stat = fs.lstatSync(file);
+    ensure(
+      stat.isFile() &&
+        !stat.isSymbolicLink() &&
+        !(stat.mode & 0o077) &&
+        stat.size < 64,
+      "Backup worker heartbeat must be private.",
+      503,
+    );
+    const seen = Number(fs.readFileSync(file, "utf8"));
+    return (
+      Number.isFinite(seen) &&
+      seen <= Date.now() + 1000 &&
+      seen > Date.now() - 45000
+    );
+  }
+  async startBackupHeartbeat() {
+    // A dedicated advisory lock advertises the backup worker without adding a
+    // schema or rewriting encrypted artifacts every heartbeat. Transfer liveness
+    // uses its existing independent column and remains untouched.
+    if (this.config.storeURL) {
+      const client = await this.database().connect();
+      const result = await client.query(
+        "SELECT pg_try_advisory_lock(731928,2) AS acquired",
+      );
+      if (!result.rows[0].acquired) {
+        client.release();
+        throw new Error("A backup worker is already active.");
+      }
+      return {
+        pulse: async () => {
+          await client.query("SELECT 1");
+        },
+        close: async () => {
+          try {
+            await client.query("SELECT pg_advisory_unlock(731928,2)");
+          } finally {
+            client.release();
+          }
+        },
+      };
+    }
+    const file = path.join(this.config.stateDir, "backup-worker-heartbeat");
+    return {
+      pulse: async () => {
+        const temp = file + "-" + randomUUID();
+        try {
+          fs.writeFileSync(temp, String(Date.now()), {
+            flag: "wx",
+            mode: 0o600,
+          });
+          fs.renameSync(temp, file);
+        } finally {
+          fs.rmSync(temp, { force: true });
+        }
+      },
+      close: async () => {
+        fs.rmSync(file, { force: true });
+      },
+    };
   }
   async close() {
     this.workerCache = undefined;

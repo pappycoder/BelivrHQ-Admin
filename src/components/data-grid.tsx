@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 export type GridRow = Record<string, unknown>;
 export function display(value: unknown) {
@@ -21,8 +21,10 @@ export default function DataGrid({
   empty = "No records in this view.",
   label = "Records",
   selectable = true,
+  rowActions,
 }: {
   rows: GridRow[];
+  rowActions?: (row: GridRow) => ReactNode;
   columns: string[];
   selected?: Set<string>;
   onSelect?: (selected: Set<string>) => void;
@@ -117,6 +119,7 @@ export default function DataGrid({
                   </button>
                 </th>
               ))}
+              {rowActions && <th>Export</th>}
             </tr>
             <tr className="column-filters">
               {selectable && <th />}
@@ -133,6 +136,7 @@ export default function DataGrid({
                   />
                 </th>
               ))}
+              {rowActions && <th />}
             </tr>
           </thead>
           <tbody>
@@ -164,12 +168,15 @@ export default function DataGrid({
                     </span>
                   </td>
                 ))}
+                {rowActions && <td>{rowActions(row)}</td>}
               </tr>
             ))}
             {!visible.length && (
               <tr>
                 <td
-                  colSpan={columns.length + (selectable ? 1 : 0)}
+                  colSpan={
+                    columns.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0)
+                  }
                   className="empty-cell"
                 >
                   {empty}

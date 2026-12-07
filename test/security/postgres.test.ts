@@ -71,7 +71,8 @@ describe.skipIf(!raw)(
       f.cleanup();
     });
     it("reads acquisition cohorts from the existing environment and excludes fixtures", async () => {
-      const c = new Client(local(names.staging)); await c.connect();
+      const c = new Client(local(names.staging));
+      await c.connect();
       try {
         await c.query(`CREATE TABLE public.churches(id text PRIMARY KEY,name text,created_at timestamp);
           DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
@@ -96,15 +97,30 @@ describe.skipIf(!raw)(
           INSERT INTO public.attendance VALUES ('real',now()-interval '40 days');
           INSERT INTO public.subscription_payments VALUES ('real','success','applied',now()-interval '40 days');
           INSERT INTO public.acquisition_daily(day,event,campaign_key,campaign,count) VALUES ((now() AT TIME ZONE 'UTC')::date,'landing_visit','real','{"source":"google"}',2),((now() AT TIME ZONE 'UTC')::date,'landing_visit','fixture','{"campaign":"BHQ-CAPACITY-fixture"}',9);`);
-        const today = new Date().toISOString().slice(0,10);
-        const report = await db.acquisition("staging",{start:"2020-01-01",end:today});
+        const today = new Date().toISOString().slice(0, 10);
+        const report = await db.acquisition("staging", {
+          start: "2020-01-01",
+          end: today,
+        });
         expect(report.cohorts).toHaveLength(1);
-        expect(report.cohorts[0]).toMatchObject({registrations:1,verified_paid_churches:1,activated_within_30_days:1,activation_percent:"100.0"});
+        expect(report.cohorts[0]).toMatchObject({
+          registrations: 1,
+          verified_paid_churches: 1,
+          activated_within_30_days: 1,
+          activation_percent: "100.0",
+        });
         expect(report.observations).toHaveLength(1);
         expect(report.observations[0].observations).toBe(2);
-        expect(JSON.stringify(report)).not.toContain('Acquisition member');
-        await expect(db.acquisition("live",{start:"2020-01-01",end:today})).rejects.toThrow();
-      } finally { await c.query("DELETE FROM public.members WHERE name='Acquisition member'"); await c.end(); }
+        expect(JSON.stringify(report)).not.toContain("Acquisition member");
+        await expect(
+          db.acquisition("live", { start: "2020-01-01", end: today }),
+        ).rejects.toThrow();
+      } finally {
+        await c.query(
+          "DELETE FROM public.members WHERE name='Acquisition member'",
+        );
+        await c.end();
+      }
     });
     it("inventories managed schemas without exposing managed Auth rows", async () => {
       const overview = await db.overview("staging");
@@ -117,6 +133,44 @@ describe.skipIf(!raw)(
       await expect(
         db.records("staging", { table: "auth.users" }),
       ).rejects.toThrow(/metrics only/);
+    });
+    it("refreshes exact overview counts despite stale planner estimates, without changing provider statistics", async () => {
+      const c = new Client(local(names.staging));
+      await c.connect();
+      try {
+        const before = await db.overview("staging");
+        await c.query(
+          "INSERT INTO public.members(name) VALUES('Exact-count fixture')",
+        );
+        const estimated = await db.overview("staging");
+        const exact = await db.overview("staging", true);
+        expect(
+          estimated.tables.find((t) => t.id === "public.members")!
+            .estimatedRows,
+        ).toBe(
+          before.tables.find((t) => t.id === "public.members")!.estimatedRows,
+        );
+        expect(exact.countKind).toBe("exact");
+        expect(
+          exact.tables.find((t) => t.id === "public.members")!.exactRows,
+        ).toBe(
+          Number(
+            (await c.query("SELECT count(*) AS count FROM public.members"))
+              .rows[0].count,
+          ),
+        );
+        expect(exact.exactRows).toBe(
+          exact.tables.reduce((n, t) => n + t.exactRows!, 0),
+        );
+        expect(exact.tables.find((t) => t.id === "auth.users")!.mode).toBe(
+          "metadata",
+        );
+      } finally {
+        await c.query(
+          "DELETE FROM public.members WHERE name='Exact-count fixture'",
+        );
+        await c.end();
+      }
     });
     it("filters actual SQL safely, redacts nested secrets and preserves source identity", async () => {
       const result = await db.records("staging", {
@@ -304,6 +358,27 @@ describe.skipIf(!raw)(
         expect((await a.read()).bootstrapExpiresAt).toBe(
           initial.bootstrapExpiresAt + 2,
         );
+        const copied = await a.read();
+        copied.accounts[0].disabled = true;
+        expect((await a.read()).accounts[0].disabled).toBe(false);
+        await b.mutate((s) => {
+          s.accounts[0].name = "Current access revision";
+        });
+        expect((await a.read()).accounts[0].name).toBe(
+          "Current access revision",
+        );
+        const heartbeat = await a.startBackupHeartbeat();
+        try {
+          await heartbeat.pulse();
+          expect(await b.backupWorkerOnline()).toBe(true);
+          expect((await b.read()).workerSeen).toBe(0);
+          await expect(b.startBackupHeartbeat()).rejects.toThrow(
+            /already active/,
+          );
+        } finally {
+          await heartbeat.close();
+        }
+        expect(await b.backupWorkerOnline()).toBe(false);
         const observed = new Pool(local(names.staging)),
           queries = vi.spyOn(observed, "query"),
           watcher = new ControlStore(config, () => observed);

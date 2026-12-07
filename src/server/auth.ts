@@ -1,3 +1,7 @@
+import {
+  adminInvitationMailer,
+  type AdminInvitationMailer,
+} from "./admin-invitation-mailer";
 import { randomUUID } from "node:crypto";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -79,7 +83,12 @@ function verifyFactor(account: Account, code: string) {
   return true;
 }
 export class AuthService {
-  constructor(readonly store: ControlStore) {}
+  constructor(
+    readonly store: ControlStore,
+    readonly invitationMailer: AdminInvitationMailer = adminInvitationMailer(
+      store.config,
+    ),
+  ) {}
   async status() {
     const state = await this.store.read();
     return {
@@ -425,6 +434,32 @@ export class AuthService {
     const raw = token(),
       id = randomUUID();
     await this.store.mutate((state) => {
+      const account = state.accounts.find(
+        (a) => a.id === actor.account.id && !a.disabled,
+      );
+      const session = state.sessions.find(
+        (s) =>
+          s.id === actor.session.id &&
+          s.accountId === actor.account.id &&
+          s.expiresAt > Date.now() &&
+          s.absoluteExpiresAt > Date.now(),
+      );
+      ensure(
+        account && session,
+        "Dashboard access changed. Sign in again.",
+        401,
+      );
+      this.owner({ account, session });
+      this.fresh({ account, session });
+      ensure(
+        dto.environments.every(
+          (environment) =>
+            account.environments.includes(environment) &&
+            this.store.config.allowedTargets.includes(environment),
+        ),
+        "You can invite administrators only to environments you are allowed to manage.",
+        403,
+      );
       ensure(
         !state.accounts.some((a) => a.email === dto.email),
         "An administrator already uses this email.",
@@ -448,10 +483,35 @@ export class AuthService {
         outcome: "success",
       });
     });
+    const url =
+      this.store.config.origin + "/#invite=" + encodeURIComponent(raw);
+    let delivery: "accepted" | "unavailable" | "unconfirmed" = "unconfirmed";
+    try {
+      delivery = await this.invitationMailer({
+        id,
+        email: dto.email,
+        url,
+        role: dto.role,
+        environments: dto.environments,
+      });
+    } catch {
+      /* Keep the valid copy link after a provider timeout or rejection. */
+    }
+    await this.store.mutate((state) =>
+      addAudit(state, this.store.config.key, {
+        actor: actor.account.id,
+        environment: "control",
+        action: "admin.invite.email",
+        resource: id,
+        outcome: delivery,
+      }),
+    );
     return {
       id,
+      email: dto.email,
+      delivery,
       token: raw,
-      url: this.store.config.origin + "/#invite=" + encodeURIComponent(raw),
+      url,
       expiresIn: 1800,
     };
   }
