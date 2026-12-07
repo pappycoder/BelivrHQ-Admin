@@ -9,7 +9,7 @@ export const secretColumn = (name: string, type = "") =>
     name,
   ) || type === "bytea";
 const protectedTable =
-  /(authenticator|verified_mfa|session|token|secret|audit|payment|transaction|ledger|pastoral|integration|permission|(^|_)roles?($|_)|subscription|billing|giving$)/i;
+  /(authenticator|verified_mfa|session|token|secret|audit|payment|transaction|ledger|pastoral|integration|permission|(^|_)roles?($|_)|subscription|billing|acquisition|giving$)/i;
 export interface Column {
   name: string;
   type: string;
@@ -324,6 +324,41 @@ export class DatabaseService {
       };
     });
   }
+  async acquisition(target: Environment, input: { start: string; end: string }) {
+    return this.transaction(target, false, async client => {
+      await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+      await client.query("SET LOCAL TIME ZONE 'UTC'");
+      const dates = [input.start, input.end];
+      const cohorts = await client.query(`
+        WITH cohort AS (
+          SELECT c.id,c.created_at,COALESCE(a.referral_source,'unknown') AS referral_source,
+            COALESCE(a.campaign->>'source','unknown') AS source,
+            COALESCE(a.campaign->>'campaign','unknown') AS campaign,
+            EXISTS(SELECT 1 FROM public.subscription_payments p WHERE p.church_id=c.id
+              AND p.status='success' AND p.application_status='applied' AND p.verified_at IS NOT NULL) AS paid,
+            EXISTS(SELECT 1 FROM public.members m WHERE m.church_id=c.id AND m.created_at<=c.created_at+interval '30 days')
+            AND (EXISTS(SELECT 1 FROM public.attendance t WHERE t.church_id=c.id AND t.created_at<=c.created_at+interval '30 days')
+              OR EXISTS(SELECT 1 FROM public.transactions t WHERE t.church_id=c.id AND t.status='success' AND t.created_at<=c.created_at+interval '30 days')) AS activated
+          FROM public.churches c LEFT JOIN public.church_acquisition a ON a.church_id=c.id
+          WHERE c.created_at >= $1::date AND c.created_at < $2::date+interval '1 day'
+            AND c.name !~* '^BHQ-(ACCEPTANCE|CAPACITY|RESTORE)-'
+        ) SELECT source,campaign,referral_source,count(*)::int AS registrations,
+          count(*) FILTER(WHERE paid)::int AS verified_paid_churches,
+          count(*) FILTER(WHERE activated)::int AS activated_within_30_days,
+          count(*) FILTER(WHERE created_at<=now()-interval '30 days')::int AS mature_cohort,
+          count(*) FILTER(WHERE activated AND created_at<=now()-interval '30 days')::int AS mature_activated,
+          round(100.0*count(*) FILTER(WHERE activated AND created_at<=now()-interval '30 days')/
+            NULLIF(count(*) FILTER(WHERE created_at<=now()-interval '30 days'),0),1) AS activation_percent
+        FROM cohort GROUP BY source,campaign,referral_source ORDER BY registrations DESC LIMIT 500`, dates);
+      const observations = await client.query(`SELECT day,event,campaign->>'source' AS source,
+        campaign->>'campaign' AS campaign,sum(count)::int AS observations
+        FROM public.acquisition_daily WHERE day >= $1::date AND day <= $2::date
+        AND COALESCE(campaign->>'campaign','') !~* '^BHQ-(ACCEPTANCE|CAPACITY|RESTORE)-'
+        GROUP BY day,event,campaign->>'source',campaign->>'campaign' ORDER BY day DESC LIMIT 500`, dates);
+      return { cohorts: cohorts.rows, observations: observations.rows };
+    });
+  }
+
   async analytics(target: Environment, id: string) {
     return this.transaction(target, false, async (client) => {
       const table = await this.table(client, id);
