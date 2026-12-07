@@ -27,6 +27,7 @@ import { PROJECTS } from "./config";
 import type { Actor, State } from "./types";
 export const actionSchema = z.enum([
   "read",
+  "acquisition-read",
   "create",
   "update",
   "delete",
@@ -91,6 +92,9 @@ export function normalizeAction(action: Action, payload: unknown): unknown {
     return applicationRegistration.parse(payload);
   if (action === "application-superuser-complete")
     return completeRegistration.parse(payload);
+  if (action === "acquisition-read") return z.object({
+    start: z.iso.date(), end: z.iso.date(),
+  }).strict().refine(v => v.start <= v.end && Date.parse(v.end)-Date.parse(v.start)<=366*86400000, "Choose a date range of at most 366 days.").parse(payload);
   if (action === "read") return readSchema.parse(payload);
   if (["create", "update", "delete"].includes(action))
     return mutations.parse(payload);
@@ -189,6 +193,7 @@ export class ActionService {
     if (
       ![
         "read",
+        "acquisition-read",
         "export",
         "switch",
         "account-update",
@@ -214,7 +219,7 @@ export class ActionService {
       ].includes(action)
     )
       this.auth.owner(actor);
-    if (!["read", "export", "switch"].includes(action)) this.auth.fresh(actor);
+    if (!["read", "acquisition-read", "export", "switch"].includes(action)) this.auth.fresh(actor);
     if (
       ["create", "update", "delete", "application-superuser-complete"].includes(
         action,
@@ -260,6 +265,7 @@ export class ActionService {
             ? "control"
             : actor.session.environment;
     const resource = String(
+      (action === "acquisition-read" ? "acquisition" : "") ||
       (action.startsWith("application-superuser-")
         ? "application-superuser"
         : "") ||
@@ -420,7 +426,7 @@ export class ActionService {
           }),
         )
         .catch(() => {});
-      if (completed && !["read", "export"].includes(dto.action))
+      if (completed && !["read", "acquisition-read", "export"].includes(dto.action))
         throw new AdminError(
           503,
           "The action completed but its final audit outcome could not be verified. Review the affected records and audit trail before retrying.",
@@ -439,6 +445,7 @@ export class ActionService {
       return this.applicationUsers.request(actor, payload);
     if (action === "application-superuser-complete")
       return this.applicationUsers.complete(actor, payload);
+    if (action === "acquisition-read") return this.db.acquisition(target, payload as { start: string; end: string });
     if (action === "read") return this.db.records(target, payload);
     if (["create", "update", "delete"].includes(action))
       return this.db.mutate(target, {

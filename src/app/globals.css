@@ -2283,3 +2283,11 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 @media print { .admin-toast { display: none; } }
+
+/* Platform acquisition reports keep wide tables inside their own scroll area. */
+.acquisition-report { display:grid; gap:18px; min-width:0; }
+.acquisition-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+.acquisition-filters label { display:grid; gap:6px; flex:1 1 10rem; min-width:0; }
+.acquisition-filters input { width:100%; min-width:0; }
+.acquisition-report .grid-wrap { min-width:0; max-width:100%; }
+.acquisition-report .grid-caption { flex-wrap:wrap; }
