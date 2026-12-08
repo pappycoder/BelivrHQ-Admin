@@ -91,6 +91,18 @@ for (const width of [390, 1440])
         const errors: string[] = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.goto("/");
+        await page.evaluate(() => document.fonts.ready);
+        expect(
+          await page
+            .locator("body")
+            .evaluate((el) => getComputedStyle(el).fontFamily),
+        ).toContain("BelivrHQ Inter");
+        expect(
+          await page
+            .locator("h1")
+            .first()
+            .evaluate((el) => getComputedStyle(el).fontFamily),
+        ).toContain("BelivrHQ Inter Tight");
         const root = page.locator("html");
         await expect(root).toHaveAttribute("data-theme", theme);
         if (theme === "dark") {
