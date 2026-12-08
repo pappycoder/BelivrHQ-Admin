@@ -198,7 +198,7 @@ a {
   align-items: center;
   justify-content: center;
   position: relative;
-  font-family: Georgia, serif;
+  font-family: "BelivrHQ Inter Tight", "BelivrHQ Inter", sans-serif;
   font-size: 2.625rem;
   font-weight: 700;
   background: #b7ead5;
@@ -2199,7 +2199,11 @@ tr.selected {
 }
 h1,
 h2,
-h3 {
+h3,
+h4,
+h5,
+h6,
+label {
   font-family: "BelivrHQ Inter Tight", "BelivrHQ Inter", sans-serif;
 }
 

@@ -111,7 +111,16 @@ export async function exportData(
         sheet.addRow(
           Object.fromEntries(names.map((name) => [name, safeCell(row[name])])),
         );
-      sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.eachRow((row) =>
+        row.eachCell((cell) => {
+          cell.font = { ...cell.font, name: "Inter" };
+        }),
+      );
+      sheet.getRow(1).font = {
+        name: "Inter Tight",
+        bold: true,
+        color: { argb: "FFFFFFFF" },
+      };
       sheet.getRow(1).fill = {
         type: "pattern",
         pattern: "solid",
@@ -126,12 +135,10 @@ export async function exportData(
     }
     if (logo) {
       const image = workbook.addImage({ base64: logo, extension: "png" });
-      workbook
-        .getWorksheet("Export metadata")!
-        .addImage(image, {
-          tl: { col: 3, row: 0 },
-          ext: { width: 210, height: 115 },
-        });
+      workbook.getWorksheet("Export metadata")!.addImage(image, {
+        tl: { col: 3, row: 0 },
+        ext: { width: 210, height: 115 },
+      });
     }
     const buffer = await workbook.xlsx.writeBuffer();
     download(
@@ -150,7 +157,7 @@ export async function exportData(
     });
     let font = "helvetica";
     if (typeof window !== "undefined") {
-      const response = await fetch("/fonts/DejaVuSans.ttf", {
+      const response = await fetch("/fonts/BelivrHQPrint-Regular.ttf", {
         cache: "force-cache",
       });
       if (!response.ok)
@@ -161,9 +168,9 @@ export async function exportData(
       let binary = "";
       for (let i = 0; i < bytes.length; i += 8192)
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      doc.addFileToVFS("DejaVuSans.ttf", btoa(binary));
-      doc.addFont("DejaVuSans.ttf", "DejaVuSans", "normal");
-      font = "DejaVuSans";
+      doc.addFileToVFS("BelivrHQPrint-Regular.ttf", btoa(binary));
+      doc.addFont("BelivrHQPrint-Regular.ttf", "BelivrHQPrint", "normal");
+      font = "BelivrHQPrint";
       doc.setFont(font);
     }
     doc.setProperties({ title: APP_NAME + " data export", author: APP_NAME });
