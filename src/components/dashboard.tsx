@@ -1,5 +1,6 @@
 "use client";
 import GlassDisclosure from "./glass-disclosure";
+import AccountDeletion from "./account-deletion";
 import AccountMonitor from "./account-monitor";
 import BackupPanel from "./backup-panel";
 import Brand from "./brand";
@@ -49,6 +50,7 @@ type View =
   | "backups"
   | "acquisition"
   | "account-usage"
+  | "account-deletion"
   | "overview"
   | "tables"
   | "analytics"
@@ -146,6 +148,13 @@ const views: {
     title: "Account usage",
     icon: Users,
     description: "Church usage, subscription plans and payment history.",
+  },
+  {
+    id: "account-deletion",
+    title: "Account deletion",
+    icon: Trash2,
+    description: "Review and permanently remove church or Auth-owned records.",
+    owner: true,
   },
   {
     id: "analytics",
@@ -843,7 +852,7 @@ export default function Dashboard() {
             </div>
             <div className="page-actions">
               {view === "overview" && exports("overview")}
-              {view !== "account-usage" && (
+              {!["account-usage", "account-deletion"].includes(view) && (
                 <button
                   className="button"
                   disabled={busy}
@@ -894,6 +903,16 @@ export default function Dashboard() {
             </span>
           </div>
           <Notification notice={notice} dismiss={dismissNotice} />
+          {view === "account-deletion" &&
+            environment &&
+            session.account.role === "owner" && (
+              <AccountDeletion
+                key={session.account.id + ":" + environment}
+                environment={environment}
+                confirm={confirm}
+                busy={busy}
+              />
+            )}
           {view === "account-usage" && environment && (
             <AccountMonitor
               key={session.account.id + ":" + environment}
@@ -1536,7 +1555,13 @@ export default function Dashboard() {
                           </button>
                           <button
                             className="button danger small"
-                            disabled={!canWrite || table.mode !== "editable"}
+                            disabled={
+                              ["public.churches", "public.profiles"].includes(
+                                table.id,
+                              ) ||
+                              !canWrite ||
+                              table.mode !== "editable"
+                            }
                             onClick={() =>
                               void confirm(
                                 "delete",

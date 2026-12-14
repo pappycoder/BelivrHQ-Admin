@@ -1,3 +1,15 @@
+import {
+  deletionTarget,
+  deletionRecordsInput,
+  deletionStartInput,
+  deletionStepInput,
+  deletionStatusInput,
+  deletionStorage,
+  deletionReady,
+  previewDeletion,
+  deletionStep,
+  type DeletionStorage,
+} from "./account-deletion";
 import { accountUsage, accountHistory } from "./account-monitor";
 import fs from "node:fs";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
@@ -10,7 +22,7 @@ export const secretColumn = (name: string, type = "") =>
     name,
   ) || type === "bytea";
 const protectedTable =
-  /(authenticator|verified_mfa|session|token|secret|audit|payment|transaction|ledger|pastoral|integration|permission|(^|_)roles?($|_)|subscription|billing|acquisition|giving$)/i;
+  /(authenticator|verified_mfa|session|token|secret|audit|payment|transaction|ledger|pastoral|integration|permission|(^|_)roles?($|_)|subscription|billing|acquisition|deletion|giving$)/i;
 export interface Column {
   name: string;
   type: string;
@@ -141,6 +153,7 @@ export class DatabaseService {
       options: PoolConfig,
       target: Environment,
     ) => Pool = (options) => new Pool(options),
+    readonly deletionFiles: DeletionStorage = deletionStorage(config),
   ) {}
   private pool(target: Environment) {
     let pool = this.pools.get(target);
@@ -359,6 +372,100 @@ export class DatabaseService {
       accountHistory(client, input),
     );
   }
+  async deletionPreview(target: Environment, raw: unknown) {
+    const input = deletionTarget.parse(raw);
+    return this.transaction(target, false, async (client) => ({
+      ...(await previewDeletion(client, input)),
+      storageReady: this.deletionFiles.ready(target),
+    }));
+  }
+  async deletionRecords(target: Environment, raw: unknown) {
+    const input = deletionRecordsInput.parse(raw);
+    return this.transaction(target, false, async (client) => {
+      await deletionReady(client);
+      const result = await client.query(
+        "SELECT public.belivrhq_deletion_records($1,$2,$3,$4) AS rows",
+        [input.kind, input.id, input.table, input.page],
+      );
+      return {
+        rows: result.rows[0].rows,
+        page: input.page,
+        table: input.table,
+      };
+    });
+  }
+  async deletionStart(target: Environment, raw: unknown, operatorId: string) {
+    const input = deletionStartInput.parse(raw);
+    return this.transaction(target, true, async (client) => {
+      const preview = await previewDeletion(client, input);
+      ensure(
+        !preview.storageObjects || this.deletionFiles.ready(target),
+        "Configure this environment's Storage service key before starting deletion.",
+        503,
+      );
+      const result = await client.query(
+        "SELECT public.belivrhq_deletion_start($1,$2,$3,$4) AS job",
+        [input.kind, input.id, input.digest, operatorId],
+      );
+      return result.rows[0].job;
+    });
+  }
+  async deletionStatus(target: Environment, raw: unknown) {
+    const input = deletionStatusInput.parse(raw);
+    return this.transaction(target, false, async (client) => {
+      await deletionReady(client);
+      if (!input.id)
+        return {
+          jobs: (
+            await client.query(
+              "SELECT id,kind,target_id,state,created_at,finished_at FROM public.account_deletions WHERE requested_by<>'database' OR state='cleaning' ORDER BY (state='cleaning') DESC,created_at DESC,id LIMIT 100",
+            )
+          ).rows,
+        };
+      const job = (
+        await client.query(
+          "SELECT id,kind,target_id,state FROM public.account_deletions WHERE id=$1",
+          [input.id],
+        )
+      ).rows[0];
+      ensure(job, "Deletion operation not found.", 404);
+      if (job.state === "complete")
+        return {
+          ...job,
+          targetId: job.target_id,
+          storageObjects: 0,
+          tables: [],
+        };
+      return {
+        ...(await previewDeletion(
+          client,
+          { kind: job.kind, id: job.target_id },
+          false,
+        )),
+        id: job.id,
+        state: job.state,
+        storageReady: this.deletionFiles.ready(target),
+      };
+    });
+  }
+  async deletionContinue(target: Environment, raw: unknown) {
+    const input = deletionStepInput.parse(raw);
+    return this.transaction(target, true, async (client) => {
+      const result = await deletionStep(
+        client,
+        target,
+        input,
+        this.deletionFiles,
+      );
+      return {
+        ...result,
+        storageReady: this.deletionFiles.ready(target),
+        ...(result.state === "complete"
+          ? { tables: [], storageObjects: 0, blockers: [] }
+          : {}),
+      };
+    });
+  }
   async acquisition(
     target: Environment,
     input: { start: string; end: string },
@@ -515,6 +622,12 @@ export class DatabaseService {
   ) {
     return this.transaction(target, true, async (client) => {
       const table = await this.table(client, input.table);
+      ensure(
+        input.operation !== "delete" ||
+          !["public.churches", "public.profiles"].includes(table.id),
+        "Use Account deletion to review all linked records before removing a church or login.",
+        403,
+      );
       ensure(table.mode === "editable", table.reason, 403);
       const writable = table.columns.filter(
         (c) =>

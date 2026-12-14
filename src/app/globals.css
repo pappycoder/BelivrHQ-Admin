@@ -2342,3 +2342,8 @@ textarea::placeholder {
 .account-facts dt { color:var(--muted); }
 .account-facts dd { margin:0; overflow-wrap:anywhere; }
 @media(max-width:480px) { .account-facts { grid-template-columns:minmax(0,1fr); gap:6px; } .account-facts dd { margin-bottom:8px; } }
+
+.account-deletion { overflow:hidden; }
+.account-deletion .acquisition-filters select { min-width:0; width:100%; }
+.deletion-blocker { border:1px solid var(--border); border-left:3px solid var(--danger); padding:12px; border-radius:12px; overflow-wrap:anywhere; }
+.account-deletion .account-pagination { overflow-wrap:anywhere; }

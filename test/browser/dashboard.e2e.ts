@@ -1319,3 +1319,183 @@ test("account usage and dated billing history keep confirmed scope across mobile
     page.getByRole("cell", { name: "Grace Church", exact: true }),
   ).toHaveCount(0);
 });
+test("account deletion previews records and confirms resumable cleanup across mobile desktop and themes", async ({
+  page,
+}, info) => {
+  await login(page);
+  const id = "a1111111-1111-4111-8111-111111111111",
+    jobId = "b1111111-1111-4111-8111-111111111111";
+  let starts = 0,
+    steps = 0,
+    kind = "church",
+    fail = false,
+    existing = false,
+    waiting = false;
+  const preview = () => ({
+    kind,
+    targetId: id,
+    label: "Grace Church",
+    rootExists: kind === "church",
+    operationId: existing ? jobId : null,
+    digest: "a".repeat(32),
+    tables: [
+      { table: "public.members", effect: "delete", count: 5 },
+      { table: "public.profiles", effect: "delete", count: 1 },
+    ],
+    blockers: [],
+    storageObjects: 0,
+    storageReady: true,
+    waitUntil: waiting ? "2099-01-01T00:00:00Z" : null,
+    at: "2026-12-14T12:00:00Z",
+  });
+  await page.route("**/api/admin/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    if (!input.action.startsWith("deletion-")) return route.fallback();
+    if (fail)
+      return route.fulfill({
+        status: 503,
+        json: {
+          success: false,
+          error: {
+            message:
+              "Deletion is temporarily unavailable. Refresh its status before retrying.",
+          },
+        },
+      });
+    let result: unknown;
+    if (input.action === "deletion-preview") {
+      kind = input.payload.kind;
+      result = preview();
+    } else if (input.action === "deletion-records")
+      result = {
+        table: input.payload.table,
+        page: input.payload.page,
+        rows: [{ id: "c1111111-1111-4111-8111-111111111111" }],
+      };
+    else if (input.action === "deletion-start") {
+      starts++;
+      result = { id: jobId, state: "cleaning", ...preview() };
+    } else if (input.action === "deletion-step") {
+      steps++;
+      result = { id: jobId, kind, targetId: id, state: "complete" };
+    } else result = { id: jobId, state: "cleaning", ...preview() };
+    await route.fulfill({
+      json: { success: true, data: { environment: "staging", result } },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Account deletion", exact: true })
+    .click();
+  await page.getByLabel("Account ID", { exact: true }).fill(id);
+  await page.getByRole("button", { name: "Review affected records" }).click();
+  await approve(page);
+  await expect(
+    page.getByRole("cell", { name: "public.members", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "List public.members delete records" })
+    .click();
+  await approve(page);
+  await expect(
+    page.getByRole("cell", {
+      name: "c1111111-1111-4111-8111-111111111111",
+      exact: true,
+    }),
+  ).toBeVisible();
+  for (const width of [320, 1440])
+    for (const theme of ["light", "dark"]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate((theme) => {
+        document.documentElement.dataset.theme = theme;
+      }, theme);
+      const report = page.locator(".account-deletion");
+      expect(
+        await report.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        animations: "disabled",
+        path: info.outputPath(`account-deletion-${width}-${theme}.png`),
+        fullPage: true,
+      });
+    }
+  await page
+    .getByRole("button", { name: "Start permanent deletion", exact: true })
+    .click();
+  expect(starts).toBe(0);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Cancel", exact: true })
+    .click();
+  expect(starts).toBe(0);
+  await page
+    .getByRole("button", { name: "Start permanent deletion", exact: true })
+    .click();
+  await approve(page);
+  expect(starts).toBe(1);
+  fail = true;
+  await page.getByRole("button", { name: "Refresh deletion status" }).click();
+  await approve(page);
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Deletion is temporarily unavailable" }),
+  ).toBeVisible();
+  expect(steps).toBe(0);
+  fail = false;
+  await page
+    .getByRole("button", { name: "Finish permanent deletion", exact: true })
+    .click();
+  expect(steps).toBe(0);
+  await approve(page);
+  expect(steps).toBe(1);
+  await expect(
+    page.getByRole("heading", { name: "Deletion completed", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Account type", { exact: true })
+    .selectOption("auth_user");
+  await page.getByLabel("Account ID", { exact: true }).fill(id);
+  await page.getByRole("button", { name: "Review affected records" }).click();
+  await approve(page);
+  await expect(
+    page.getByText(
+      "The Auth user is already absent. Remaining personal records can still be cleaned up.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Start permanent deletion", exact: true }),
+  ).toBeEnabled();
+  existing = true;
+  waiting = true;
+  await page.getByLabel("Account type", { exact: true }).selectOption("church");
+  await page.getByRole("button", { name: "Review affected records" }).click();
+  await approve(page);
+  await expect(
+    page.getByRole("button", { name: "Start permanent deletion", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Review existing deletion", exact: true })
+    .click();
+  await approve(page);
+  await expect(
+    page.getByRole("button", {
+      name: "Finish permanent deletion",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(/Existing signed upload links expire at/),
+  ).toBeVisible();
+  waiting = false;
+  await page
+    .getByRole("button", { name: "Refresh deletion status", exact: true })
+    .click();
+  await approve(page);
+  await expect(
+    page.getByRole("button", {
+      name: "Finish permanent deletion",
+      exact: true,
+    }),
+  ).toBeEnabled();
+});
