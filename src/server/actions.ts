@@ -1,3 +1,4 @@
+import { accountUsageInput, accountHistoryInput } from "./account-monitor";
 import {
   ApplicationSuperusers,
   applicationRegistration,
@@ -32,6 +33,8 @@ export const actionSchema = z.enum([
   "backup-create",
   "backup-download",
   "acquisition-read",
+  "account-usage-read",
+  "account-history-read",
   "create",
   "update",
   "delete",
@@ -96,6 +99,9 @@ export function normalizeAction(action: Action, payload: unknown): unknown {
     return applicationRegistration.parse(payload);
   if (action === "application-superuser-complete")
     return completeRegistration.parse(payload);
+  if (action === "account-usage-read") return accountUsageInput.parse(payload);
+  if (action === "account-history-read")
+    return accountHistoryInput.parse(payload);
   if (action === "acquisition-read")
     return z
       .object({
@@ -219,6 +225,8 @@ export class ActionService {
       ![
         "read",
         "acquisition-read",
+        "account-usage-read",
+        "account-history-read",
         "overview-refresh",
         "export",
         "switch",
@@ -251,6 +259,8 @@ export class ActionService {
       ![
         "read",
         "acquisition-read",
+        "account-usage-read",
+        "account-history-read",
         "overview-refresh",
         "export",
         "switch",
@@ -303,6 +313,8 @@ export class ActionService {
             : actor.session.environment;
     const resource = String(
       (action === "acquisition-read" ? "acquisition" : "") ||
+        (action === "account-usage-read" ? "account-usage" : "") ||
+        (action === "account-history-read" ? String(payload.churchId) : "") ||
         (action.startsWith("application-superuser-")
           ? "application-superuser"
           : "") ||
@@ -467,7 +479,13 @@ export class ActionService {
         .catch(() => {});
       if (
         completed &&
-        !["read", "acquisition-read", "export"].includes(dto.action)
+        ![
+          "read",
+          "acquisition-read",
+          "account-usage-read",
+          "account-history-read",
+          "export",
+        ].includes(dto.action)
       )
         throw new AdminError(
           503,
@@ -487,6 +505,10 @@ export class ActionService {
       return this.applicationUsers.request(actor, payload);
     if (action === "application-superuser-complete")
       return this.applicationUsers.complete(actor, payload);
+    if (action === "account-usage-read")
+      return this.db.accountUsage(target, payload);
+    if (action === "account-history-read")
+      return this.db.accountHistory(target, payload);
     if (action === "acquisition-read")
       return this.db.acquisition(
         target,

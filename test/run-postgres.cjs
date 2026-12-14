@@ -61,6 +61,7 @@ try {
       ),
       "run",
       "test/security/postgres.test.ts",
+      "test/security/account-monitor-postgres.test.ts",
     ],
     {
       stdio: "inherit",

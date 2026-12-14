@@ -59,3 +59,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+- **2026-12-14 — Platform account usage and subscription history.** Add confirmed, environment-bound, read-only account reports using the backend-owned usage functions/policies and existing billing tables. Paginate church accounts and immutable payment facts; retain archived record and held-storage accounting, calendar-month ledger windows, original payment units/currencies, trial/refund/cancellation dates, and protected card/token fields. Never call the write-capable usage-period helper from Admin reads. No worker, polling, migration, provider call or hosted data mutation is needed. Test synthetic local PostgreSQL, one-use confirmations and mobile/desktop themes.

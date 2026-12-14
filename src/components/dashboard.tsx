@@ -1,5 +1,6 @@
 "use client";
 import GlassDisclosure from "./glass-disclosure";
+import AccountMonitor from "./account-monitor";
 import BackupPanel from "./backup-panel";
 import Brand from "./brand";
 import ThemeSwitch from "./theme-switch";
@@ -47,6 +48,7 @@ import type { Action } from "../server/actions";
 type View =
   | "backups"
   | "acquisition"
+  | "account-usage"
   | "overview"
   | "tables"
   | "analytics"
@@ -138,6 +140,12 @@ const views: {
     icon: BarChart3,
     description:
       "Campaigns, registration sources and verified customer activation.",
+  },
+  {
+    id: "account-usage",
+    title: "Account usage",
+    icon: Users,
+    description: "Church usage, subscription plans and payment history.",
   },
   {
     id: "analytics",
@@ -835,13 +843,15 @@ export default function Dashboard() {
             </div>
             <div className="page-actions">
               {view === "overview" && exports("overview")}
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <RefreshCw size={15} /> Refresh
-              </button>
+              {view !== "account-usage" && (
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void refresh()}
+                >
+                  <RefreshCw size={15} /> Refresh
+                </button>
+              )}
             </div>
           </div>
           <div className={`environment-banner ${environment}`}>
@@ -884,6 +894,14 @@ export default function Dashboard() {
             </span>
           </div>
           <Notification notice={notice} dismiss={dismissNotice} />
+          {view === "account-usage" && environment && (
+            <AccountMonitor
+              key={session.account.id + ":" + environment}
+              environment={environment}
+              confirm={confirm}
+              busy={busy}
+            />
+          )}
           {view === "acquisition" && (
             <section className="card acquisition-report">
               <h2>Acquisition</h2>
@@ -2239,7 +2257,10 @@ export default function Dashboard() {
               Resource <strong>{pending.confirmation.resource}</strong>
             </span>
           </div>
-          <GlassDisclosure className="payload-review" title="Review exact scope and submitted fields">
+          <GlassDisclosure
+            className="payload-review"
+            title="Review exact scope and submitted fields"
+          >
             <pre>{JSON.stringify(scrub(pending.payload), null, 2)}</pre>
           </GlassDisclosure>
           <p>

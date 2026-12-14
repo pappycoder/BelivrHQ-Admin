@@ -1,3 +1,4 @@
+import { accountUsage, accountHistory } from "./account-monitor";
 import fs from "node:fs";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
 import { z } from "zod";
@@ -347,6 +348,16 @@ export class DatabaseService {
         ],
       };
     });
+  }
+  async accountUsage(target: Environment, input: unknown) {
+    return this.transaction(target, false, (client) =>
+      accountUsage(client, input),
+    );
+  }
+  async accountHistory(target: Environment, input: unknown) {
+    return this.transaction(target, false, (client) =>
+      accountHistory(client, input),
+    );
   }
   async acquisition(
     target: Environment,

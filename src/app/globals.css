@@ -2333,3 +2333,12 @@ textarea::placeholder {
 .backup-panel .card-heading {
   flex-wrap: wrap;
 }
+
+/* Bounded account reports reuse the workspace glass cards and scrolling grids. */
+.account-monitor { overflow:hidden; }
+.account-pagination { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.account-pagination span { flex:1 1 15rem; color:var(--muted); font-size:13px; }
+.account-facts { display:grid; grid-template-columns:minmax(100px,1fr) minmax(0,2fr); gap:10px 16px; margin:0; }
+.account-facts dt { color:var(--muted); }
+.account-facts dd { margin:0; overflow-wrap:anywhere; }
+@media(max-width:480px) { .account-facts { grid-template-columns:minmax(0,1fr); gap:6px; } .account-facts dd { margin-bottom:8px; } }

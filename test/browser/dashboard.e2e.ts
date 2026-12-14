@@ -1092,3 +1092,230 @@ test("Glass row scope review supports keyboard and responsive themes without aut
     await expect(details.locator("pre")).not.toBeVisible();
   }
 });
+
+test("account usage and dated billing history keep confirmed scope across mobile desktop and themes", async ({
+  page,
+}, info) => {
+  await login(page);
+  const id = "a1111111-1111-4111-8111-111111111111";
+  let reads = 0,
+    failRead = false;
+  await page.route("**/api/admin/actions", async (route) => {
+    const input = route.request().postDataJSON();
+    if (!["account-usage-read", "account-history-read"].includes(input.action))
+      return route.fallback();
+    ++reads;
+    if (failRead)
+      return route.fulfill({
+        status: 503,
+        json: {
+          success: false,
+          error: { message: "Usage is temporarily unavailable. Try again." },
+        },
+      });
+    const result =
+      input.action === "account-usage-read"
+        ? {
+            accounts: [
+              {
+                church_id: id,
+                church: "Grace Church",
+                plan: "essentials",
+                cycle: "monthly",
+                access: "active",
+                paid_until: "2027-01-14T00:00:00Z",
+                members_used: "100",
+                members_limit: "100",
+                staff_used: "2",
+                staff_limit: "2",
+                storage_used: "50000000",
+                storage_limit: "100000000",
+                archived_at: null,
+              },
+            ],
+            total: 1,
+            page: 0,
+            at: "2026-12-14T12:00:00Z",
+          }
+        : {
+            account: {
+              church_id: id,
+              church: "Grace Church",
+              plan: "essentials",
+              cycle: "monthly",
+              paid_until: "2027-01-14T00:00:00Z",
+              automatic_renewal: false,
+              renewal_state: "cancelled",
+              trial_started_at: "2026-11-14T00:00:00Z",
+              trial_ends_at: "2026-12-14T00:00:00Z",
+              cancelled_at: "2026-12-10T12:00:00Z",
+              verification_refund: "completed",
+            },
+            resources: [
+              {
+                resource: "members",
+                feature: "Members",
+                category: "People",
+                kind: "records",
+                used: "100",
+                allowance: "100",
+                accessible: true,
+              },
+              {
+                resource: "email_sends",
+                feature: "Email sends",
+                category: "Communications",
+                kind: "monthly",
+                used: "0",
+                allowance: "0",
+                accessible: false,
+                resets_at: "2027-01-14T00:00:00Z",
+              },
+              {
+                resource: "storage",
+                feature: "Uploaded storage",
+                category: "Media",
+                kind: "bytes",
+                used: "50000000",
+                allowance: "100000000",
+                accessible: true,
+              },
+              {
+                resource: "attendance",
+                feature: "Attendance entries",
+                category: "Attendance",
+                kind: "records",
+                used: "1200",
+                allowance: "-1",
+                accessible: true,
+              },
+            ],
+            payments: [
+              {
+                reference: "verified-payment",
+                created_at: "2026-12-14T10:00:00Z",
+                verified_at: "2026-12-14T10:01:00Z",
+                plan: "essentials",
+                cycle: "monthly",
+                intent: "renewal",
+                amount: 5,
+                currency: "USD",
+                status: "success",
+                application_status: "applied",
+                target_paid_until: "2027-01-14T00:00:00Z",
+              },
+              {
+                reference: "failed-payment",
+                created_at: "2026-12-13T10:00:00Z",
+                plan: "community",
+                cycle: "annual",
+                intent: "upgrade",
+                amount: 114,
+                currency: "USD",
+                status: "failed",
+                application_status: "pending",
+              },
+            ],
+            hasMore: false,
+            page: 0,
+            at: "2026-12-14T12:00:00Z",
+          };
+    await route.fulfill({
+      json: { success: true, data: { environment: "staging", result } },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Account usage", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Load accounts", exact: true })
+    .click();
+  expect(reads).toBe(0);
+  await approve(page);
+  await expect(
+    page.getByRole("cell", { name: "100 / 100", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "50 MB / 100 MB", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "View usage and history for Grace Church" })
+    .click();
+  expect(reads).toBe(1);
+  await approve(page);
+  await expect(
+    page.getByRole("heading", { name: "Subscription history", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "5.00", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "2026-12-14 10:01:00 UTC", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", {
+      name: "Unavailable on current subscription",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Limit reached", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Older payments", exact: true }),
+  ).toBeDisabled();
+  await page.getByText("Subscription details", { exact: true }).click();
+  await expect(
+    page.getByText("2026-11-14 00:00:00 UTC", { exact: true }),
+  ).toBeVisible();
+  for (const width of [320, 1440])
+    for (const theme of ["light", "dark"]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate((theme) => {
+        document.documentElement.dataset.theme = theme;
+      }, theme);
+      const report = page.locator(".account-monitor");
+      const box = await report.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      expect(
+        await report.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      for (const grid of await report.locator(".table-scroll").all())
+        expect(
+          await grid.evaluate(
+            (el) => el.clientWidth > 0 && el.scrollWidth >= el.clientWidth,
+          ),
+        ).toBe(true);
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document
+          .querySelectorAll(".account-monitor .table-scroll")
+          .forEach((el) => {
+            el.scrollLeft = 0;
+          });
+      });
+      await page.screenshot({
+        path: info.outputPath(`account-usage-${width}-${theme}.png`),
+        fullPage: true,
+      });
+    }
+  failRead = true;
+  await page
+    .getByRole("button", { name: "Refresh account", exact: true })
+    .click();
+  await approve(page);
+  await expect(
+    page.getByText("Usage is temporarily unavailable. Try again.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByLabel("Database environment").selectOption("live");
+  await approve(page);
+  await page
+    .getByRole("button", { name: "Account usage", exact: true })
+    .click();
+  await expect(
+    page.getByRole("cell", { name: "Grace Church", exact: true }),
+  ).toHaveCount(0);
+});
