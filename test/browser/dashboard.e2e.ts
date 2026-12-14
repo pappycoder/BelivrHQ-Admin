@@ -1061,3 +1061,34 @@ test("administrator invite emails its recipient while keeping the same copy link
     dialog.getByRole("button", { name: "Copy private invitation" }),
   ).toBeVisible();
 });
+
+test("Glass row scope review supports keyboard and responsive themes without authorizing an action", async ({ page }, info) => {
+  await login(page);
+  await page.getByRole("button", { name: "Database explorer", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Confirm administrative action" });
+  const details = dialog.locator("details.glass-disclosure");
+  const trigger = details.locator("summary");
+  for (const width of [320, 1440]) for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await expect(details).toHaveCSS("border-radius", "16px");
+    await expect(trigger).toHaveCSS("list-style-type", "none");
+    await trigger.focus();
+    await trigger.press("Enter");
+    await expect(details).toHaveAttribute("open", "");
+    await expect(details.locator("pre")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Confirm action", exact: true })).toBeDisabled();
+    const modalBox = await dialog.boundingBox(), rowBox = await details.boundingBox();
+    expect(modalBox!.x).toBeGreaterThanOrEqual(0);
+    expect(modalBox!.x + modalBox!.width).toBeLessThanOrEqual(width);
+    expect(rowBox!.x).toBeGreaterThanOrEqual(modalBox!.x);
+    expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(modalBox!.x + modalBox!.width);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`glass-scope-${width}-${theme}.png`) });
+    await trigger.press("Space");
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(details.locator("pre")).toHaveCount(1);
+    await expect(details.locator("pre")).not.toBeVisible();
+  }
+});

@@ -1270,21 +1270,37 @@ tr.selected {
   overflow-wrap: anywhere;
   line-height: 1.8;
 }
-.payload-review {
-  background: var(--surface);
+.glass-disclosure {
+  min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 11px;
-  margin-bottom: 17px;
-  font-size: 0.75rem;
-  color: var(--muted);
+  border-radius: 16px;
+  background: linear-gradient(125deg, color-mix(in srgb, var(--surface) 90%, transparent), var(--surface-muted));
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
 }
-.payload-review summary {
-  cursor: pointer;
+.glass-disclosure-trigger {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px;
+  box-sizing: border-box; padding: 16px; border-radius: 15px;
+  font-size: .875rem; font-weight: 500; line-height: 1.5;
+  list-style: none; cursor: pointer;
 }
-.payload-review pre {
-  max-height: 220px;
-  overflow: auto;
+.glass-disclosure-trigger > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.glass-disclosure-trigger::-webkit-details-marker { display: none; }
+.glass-disclosure-trigger::marker { content: ""; }
+.glass-disclosure-trigger:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.glass-disclosure-trigger:focus-visible { outline: 2px solid var(--navy); outline-offset: -3px; }
+.glass-disclosure-chevron { width: 16px; height: 16px; flex-shrink: 0; color: var(--muted); transition: transform .2s ease; }
+.glass-disclosure[open] > summary .glass-disclosure-chevron { transform: rotate(180deg); }
+.glass-disclosure-body { min-width: 0; border-top: 1px solid var(--border); padding: 16px; overflow-wrap: anywhere; }
+.glass-disclosure[open] > .glass-disclosure-body { animation: glass-disclosure-reveal .18s ease-out; }
+@keyframes glass-disclosure-reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.payload-review { margin-bottom: 17px; font-size: .75rem; }
+.payload-review pre { max-height: 220px; overflow: auto; margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .glass-disclosure-chevron { transition: none; }
+  .glass-disclosure[open] > .glass-disclosure-body { animation: none; }
 }
 .check-label {
   display: flex;

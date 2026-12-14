@@ -1,4 +1,5 @@
 "use client";
+import GlassDisclosure from "./glass-disclosure";
 import BackupPanel from "./backup-panel";
 import Brand from "./brand";
 import ThemeSwitch from "./theme-switch";
@@ -2238,10 +2239,9 @@ export default function Dashboard() {
               Resource <strong>{pending.confirmation.resource}</strong>
             </span>
           </div>
-          <details className="payload-review">
-            <summary>Review exact scope and submitted fields</summary>
+          <GlassDisclosure className="payload-review" title="Review exact scope and submitted fields">
             <pre>{JSON.stringify(scrub(pending.payload), null, 2)}</pre>
-          </details>
+          </GlassDisclosure>
           <p>
             Copy or type the exact confirmation text below. This authorization
             expires in five minutes and can be used once.
