@@ -1,3 +1,5 @@
+- **2026-12-14 — Glass row scope disclosure.** Owner selected Glass row for every audited disclosure, including the administrative confirmation payload. Use a full-width glass summary, trailing chevron, native keyboard behavior, visible focus and reduced-motion support. Keep scrubbed payload contents mounted and retain typed confirmation, MFA, environment, audit and authorization gates. Test only the synthetic local dashboard.
+
 - **2026-12-07 — Release admin backup, count/export and invitation updates.** Owner explicitly authorizes committing/pushing all current Admin changes, creating PRs and merging through staging and main. Preserve ordinary CI, checked staging deployment/smoke acceptance and manual main promotion. Do not start backup/transfer workers, send actual test invitations, change application records or introduce paid services as part of release verification.
 
 - **2026-12-07 — Email dashboard invitations and retain copy links.** After owner/fresh-MFA/typed confirmation, send the exact single-use enrollment URL only to the normalized invited email through the existing configured sender. Keep fragment tokens out of persistent state/logs; use a per-invite provider idempotency key and audit delivery status without the link. Return the copy link even when email is unavailable/rejected/uncertain and label that outcome truthfully. Grant only environments the owner can manage. Test with synthetic email transports; no real invitation delivery during implementation.
@@ -49,3 +51,15 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
+
+- **2026-12-14 — Platform account usage and subscription history.** Add confirmed, environment-bound, read-only account reports using the backend-owned usage functions/policies and existing billing tables. Paginate church accounts and immutable payment facts; retain archived record and held-storage accounting, calendar-month ledger windows, original payment units/currencies, trial/refund/cancellation dates, and protected card/token fields. Never call the write-capable usage-period helper from Admin reads. No worker, polling, migration, provider call or hosted data mutation is needed. Test synthetic local PostgreSQL, one-use confirmations and mobile/desktop themes.
+
+- **2026-12-14 — Account deletion.** Add an owner-only confirmed church/Auth cascade preview and resumable bounded cleanup. Preserve fresh MFA, one-use scope confirmations, explicit live unlock and generic protected-table rules. Backend owns the migration; missing Auth users are already removed, never alone a church-deletion error. Use real Storage API verification; no permanent worker. Local synthetic validation only; see docs/ACCOUNT-DELETION.md.
