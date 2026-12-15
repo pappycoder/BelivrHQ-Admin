@@ -1,4 +1,12 @@
 import {
+  deletionTarget,
+  deletionRecordsInput,
+  deletionStartInput,
+  deletionStepInput,
+  deletionStatusInput,
+} from "./account-deletion";
+import { accountUsageInput, accountHistoryInput } from "./account-monitor";
+import {
   ApplicationSuperusers,
   applicationRegistration,
   completeRegistration,
@@ -32,6 +40,13 @@ export const actionSchema = z.enum([
   "backup-create",
   "backup-download",
   "acquisition-read",
+  "account-usage-read",
+  "account-history-read",
+  "deletion-preview",
+  "deletion-records",
+  "deletion-start",
+  "deletion-step",
+  "deletion-status",
   "create",
   "update",
   "delete",
@@ -92,10 +107,18 @@ const transfer = z
   })
   .strict();
 export function normalizeAction(action: Action, payload: unknown): unknown {
+  if (action === "deletion-preview") return deletionTarget.parse(payload);
+  if (action === "deletion-records") return deletionRecordsInput.parse(payload);
+  if (action === "deletion-start") return deletionStartInput.parse(payload);
+  if (action === "deletion-step") return deletionStepInput.parse(payload);
+  if (action === "deletion-status") return deletionStatusInput.parse(payload);
   if (action === "application-superuser-request")
     return applicationRegistration.parse(payload);
   if (action === "application-superuser-complete")
     return completeRegistration.parse(payload);
+  if (action === "account-usage-read") return accountUsageInput.parse(payload);
+  if (action === "account-history-read")
+    return accountHistoryInput.parse(payload);
   if (action === "acquisition-read")
     return z
       .object({
@@ -219,6 +242,8 @@ export class ActionService {
       ![
         "read",
         "acquisition-read",
+        "account-usage-read",
+        "account-history-read",
         "overview-refresh",
         "export",
         "switch",
@@ -233,6 +258,11 @@ export class ActionService {
       );
     if (
       [
+        "deletion-preview",
+        "deletion-records",
+        "deletion-start",
+        "deletion-step",
+        "deletion-status",
         "invite",
         "account-disable",
         "transfer",
@@ -251,6 +281,8 @@ export class ActionService {
       ![
         "read",
         "acquisition-read",
+        "account-usage-read",
+        "account-history-read",
         "overview-refresh",
         "export",
         "switch",
@@ -258,9 +290,14 @@ export class ActionService {
     )
       this.auth.fresh(actor);
     if (
-      ["create", "update", "delete", "application-superuser-complete"].includes(
-        action,
-      ) &&
+      [
+        "create",
+        "update",
+        "delete",
+        "application-superuser-complete",
+        "deletion-start",
+        "deletion-step",
+      ].includes(action) &&
       actor.session.environment === "live"
     )
       ensure(
@@ -303,6 +340,8 @@ export class ActionService {
             : actor.session.environment;
     const resource = String(
       (action === "acquisition-read" ? "acquisition" : "") ||
+        (action === "account-usage-read" ? "account-usage" : "") ||
+        (action === "account-history-read" ? String(payload.churchId) : "") ||
         (action.startsWith("application-superuser-")
           ? "application-superuser"
           : "") ||
@@ -356,8 +395,9 @@ export class ActionService {
       environment: displayEnvironment,
       resource,
       action,
-      warning:
-        action === "backup-create"
+      warning: ["deletion-start", "deletion-step"].includes(action)
+        ? "This permanently removes the reviewed account-owned records and files. Cleanup is resumable, but completed deletion steps cannot be undone. Missing Auth users are treated as already removed; shared records are retained when deleting a user."
+        : action === "backup-create"
           ? "Creates a read-only encrypted database, Auth and file snapshot. Download the ZIP and keep its decryption key separately. Dashboard downloads support archives up to 8 MiB; larger archives remain in the private worker folder. No offsite upload is performed."
           : action === "transfer"
             ? "This replaces staging application records, logins and files. Live is read-only. Verified encrypted backups and maintenance are mandatory."
@@ -411,6 +451,8 @@ export class ActionService {
           "delete",
           "transfer",
           "application-superuser-complete",
+          "deletion-start",
+          "deletion-step",
         ].includes(dto.action)
       )
         ensure(
@@ -458,7 +500,13 @@ export class ActionService {
             outcome:
               (error instanceof AdminError &&
                 error.code === "OUTCOME_REVIEW") ||
-              ["create", "update", "delete"].includes(dto.action)
+              [
+                "create",
+                "update",
+                "delete",
+                "deletion-start",
+                "deletion-step",
+              ].includes(dto.action)
                 ? "review"
                 : "failed",
             detail: "No automatic retry; confirmation=" + challenge.id,
@@ -467,7 +515,16 @@ export class ActionService {
         .catch(() => {});
       if (
         completed &&
-        !["read", "acquisition-read", "export"].includes(dto.action)
+        ![
+          "read",
+          "acquisition-read",
+          "account-usage-read",
+          "account-history-read",
+          "deletion-preview",
+          "deletion-records",
+          "deletion-status",
+          "export",
+        ].includes(dto.action)
       )
         throw new AdminError(
           503,
@@ -487,6 +544,20 @@ export class ActionService {
       return this.applicationUsers.request(actor, payload);
     if (action === "application-superuser-complete")
       return this.applicationUsers.complete(actor, payload);
+    if (action === "deletion-preview")
+      return this.db.deletionPreview(target, payload);
+    if (action === "deletion-records")
+      return this.db.deletionRecords(target, payload);
+    if (action === "deletion-start")
+      return this.db.deletionStart(target, payload, actor.account.id);
+    if (action === "deletion-step")
+      return this.db.deletionContinue(target, payload);
+    if (action === "deletion-status")
+      return this.db.deletionStatus(target, payload);
+    if (action === "account-usage-read")
+      return this.db.accountUsage(target, payload);
+    if (action === "account-history-read")
+      return this.db.accountHistory(target, payload);
     if (action === "acquisition-read")
       return this.db.acquisition(
         target,

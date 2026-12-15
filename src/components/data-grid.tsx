@@ -22,8 +22,10 @@ export default function DataGrid({
   label = "Records",
   selectable = true,
   rowActions,
+  actionsLabel = "Export",
 }: {
   rows: GridRow[];
+  actionsLabel?: string;
   rowActions?: (row: GridRow) => ReactNode;
   columns: string[];
   selected?: Set<string>;
@@ -119,7 +121,7 @@ export default function DataGrid({
                   </button>
                 </th>
               ))}
-              {rowActions && <th>Export</th>}
+              {rowActions && <th>{actionsLabel}</th>}
             </tr>
             <tr className="column-filters">
               {selectable && <th />}

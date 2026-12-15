@@ -1,4 +1,7 @@
 "use client";
+import GlassDisclosure from "./glass-disclosure";
+import AccountDeletion from "./account-deletion";
+import AccountMonitor from "./account-monitor";
 import BackupPanel from "./backup-panel";
 import Brand from "./brand";
 import ThemeSwitch from "./theme-switch";
@@ -46,6 +49,8 @@ import type { Action } from "../server/actions";
 type View =
   | "backups"
   | "acquisition"
+  | "account-usage"
+  | "account-deletion"
   | "overview"
   | "tables"
   | "analytics"
@@ -137,6 +142,19 @@ const views: {
     icon: BarChart3,
     description:
       "Campaigns, registration sources and verified customer activation.",
+  },
+  {
+    id: "account-usage",
+    title: "Account usage",
+    icon: Users,
+    description: "Church usage, subscription plans and payment history.",
+  },
+  {
+    id: "account-deletion",
+    title: "Account deletion",
+    icon: Trash2,
+    description: "Review and permanently remove church or Auth-owned records.",
+    owner: true,
   },
   {
     id: "analytics",
@@ -834,13 +852,15 @@ export default function Dashboard() {
             </div>
             <div className="page-actions">
               {view === "overview" && exports("overview")}
-              <button
-                className="button"
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <RefreshCw size={15} /> Refresh
-              </button>
+              {!["account-usage", "account-deletion"].includes(view) && (
+                <button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void refresh()}
+                >
+                  <RefreshCw size={15} /> Refresh
+                </button>
+              )}
             </div>
           </div>
           <div className={`environment-banner ${environment}`}>
@@ -883,6 +903,24 @@ export default function Dashboard() {
             </span>
           </div>
           <Notification notice={notice} dismiss={dismissNotice} />
+          {view === "account-deletion" &&
+            environment &&
+            session.account.role === "owner" && (
+              <AccountDeletion
+                key={session.account.id + ":" + environment}
+                environment={environment}
+                confirm={confirm}
+                busy={busy}
+              />
+            )}
+          {view === "account-usage" && environment && (
+            <AccountMonitor
+              key={session.account.id + ":" + environment}
+              environment={environment}
+              confirm={confirm}
+              busy={busy}
+            />
+          )}
           {view === "acquisition" && (
             <section className="card acquisition-report">
               <h2>Acquisition</h2>
@@ -1517,7 +1555,13 @@ export default function Dashboard() {
                           </button>
                           <button
                             className="button danger small"
-                            disabled={!canWrite || table.mode !== "editable"}
+                            disabled={
+                              ["public.churches", "public.profiles"].includes(
+                                table.id,
+                              ) ||
+                              !canWrite ||
+                              table.mode !== "editable"
+                            }
                             onClick={() =>
                               void confirm(
                                 "delete",
@@ -2238,10 +2282,12 @@ export default function Dashboard() {
               Resource <strong>{pending.confirmation.resource}</strong>
             </span>
           </div>
-          <details className="payload-review">
-            <summary>Review exact scope and submitted fields</summary>
+          <GlassDisclosure
+            className="payload-review"
+            title="Review exact scope and submitted fields"
+          >
             <pre>{JSON.stringify(scrub(pending.payload), null, 2)}</pre>
-          </details>
+          </GlassDisclosure>
           <p>
             Copy or type the exact confirmation text below. This authorization
             expires in five minutes and can be used once.
