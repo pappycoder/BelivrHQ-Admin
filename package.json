@@ -40,10 +40,10 @@
     "brand:generate": "node scripts/gen-brand.mjs"
   },
   "dependencies": {
-    "next": "16.5.0",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.91.0",
     "exceljs": "^4.4.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
@@ -57,17 +57,17 @@
     "@supabase/supabase-js": "2.120.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/qrcode": "^1.5.6",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "typescript": "^5",
     "vitest": "^5.1.2",
     "ts-node": "^10.9.2",
     "eslint": "^9",
-    "eslint-config-next": "16.5.0",
-    "js-yaml": "^5.5.0",
+    "eslint-config-next": "16.5.1",
+    "js-yaml": "^5.6.0",
     "@types/pg": "^8.23.1",
     "prettier": "^3.10.2",
     "prisma": "7.10.1"
